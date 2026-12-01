@@ -542,11 +542,11 @@ fn deck_config(ctx: &Ctx, name: &str) -> Result<Value> {
     let Some(conf_id) = deck.get("conf").and_then(Value::as_i64) else {
         return Ok(deck);
     };
-    let config = |dcid| legacy_deck_config(ctx, dcid);
-    let mut conf = match config(conf_id)? {
-        Some(conf) => conf,
-        None => config(1)?.ok_or("default deck options are missing")?,
-    };
+    // the backend falls back to the default group, then to built-in defaults
+    let mut conf = legacy(ctx.call(
+        "get_deck_config_legacy",
+        &anki_proto::deck_config::DeckConfigId { dcid: conf_id },
+    )?)?;
     conf["dyn"] = json!(false);
     Ok(conf)
 }
@@ -594,6 +594,9 @@ fn save_deck_config(ctx: &Ctx, config: &Map<String, Value>) -> Result<Value> {
     }
     let mut config = config.clone();
     config.insert("id".into(), json!(id));
+    // the backend sets both, but needs them present
+    config.entry("mod").or_insert(json!(0));
+    config.entry("usn").or_insert(json!(0));
     store_deck_config(ctx, &Value::Object(config))?;
     Ok(json!(true))
 }

@@ -260,6 +260,17 @@ fn saving_deck_options() {
         5
     );
 
+    // like the add-on, mod and usn are filled in when missing
+    let mut bare = conf.clone();
+    bare.as_object_mut().unwrap().remove("mod");
+    bare.as_object_mut().unwrap().remove("usn");
+    bare["new"]["perDay"] = json!(6);
+    assert_eq!(ok(&shell, "saveDeckConfig", json!({"config": bare})), true);
+    assert_eq!(
+        ok(&shell, "getDeckConfig", json!({"deck": "Default"}))["new"]["perDay"],
+        6
+    );
+
     // an unknown id is refused rather than creating a new options group
     conf["id"] = json!(424242);
     conf["new"]["perDay"] = json!(99);
@@ -268,7 +279,7 @@ fn saving_deck_options() {
     assert_eq!(ok(&shell, "saveDeckConfig", json!({"config": conf})), false);
     assert_eq!(
         ok(&shell, "getDeckConfig", json!({"deck": "Default"}))["new"]["perDay"],
-        5
+        6
     );
     assert_eq!(
         err(&shell, "saveDeckConfig", json!({"config": {"name": "x"}})),
