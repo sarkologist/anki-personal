@@ -535,13 +535,18 @@ Data:\n""" + json.dumps(
         # competitors, so the shortest approved example is admitted.
         for options in passed.values():
             source, valid = min(options, key=lambda o: reading_length(o[1].candidate))
+            # Admission binds the audit's last record to the card, and a
+            # longer example may have been reviewed after this one.
+            chosen = asdict(valid.candidate)
+            checks = history[source.card_id]
+            own = [r for r in checks if r["candidate"] == chosen][-1:]
             drafts[source.card_id] = Draft(
                 source,
                 valid.candidate,
                 {
                     "version": GENERATION_POLICY,
                     "provider": config.get("provider", "codex"),
-                    "checks": list(history[source.card_id]),
+                    "checks": [r for r in checks if r["candidate"] != chosen] + own,
                 },
                 existing and valid.card_count == source.existing_cards,
             )

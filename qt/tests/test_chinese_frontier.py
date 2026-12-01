@@ -68,6 +68,7 @@ from chinese_frontier.generation import (
     Draft,
     generate,
     review_units,
+    validate_audit,
     validate_review,
 )  # noqa: E402
 from chinese_frontier.lexicon import Lexicon  # noqa: E402
@@ -1250,6 +1251,40 @@ def test_the_shortest_approved_example_is_admitted(
         familiar={"千"},
     )
     assert [d.candidate.sentence for d in result.drafts] == [tight.sentence]
+
+
+def test_the_admitted_shortest_example_carries_its_own_audit(
+    tmp_path: Path, lexicon: Lexicon, monkeypatch
+) -> None:
+    # Admission checks the audit's last record, so the shortest example must
+    # end it even when a longer one was reviewed after it.
+    target, tight, full = source(), candidate("书有一百页。"), candidate()
+    fake_generator(
+        monkeypatch,
+        lexicon,
+        [
+            {
+                "proposals": [
+                    {
+                        "card_id": 1,
+                        "reason": "",
+                        "candidates": [asdict(tight), asdict(full)],
+                    }
+                ]
+            },
+            {"reviews": [audit_report(target, tight), audit_report(target, full)]},
+        ],
+    )
+    result = generate(
+        [target],
+        {w: "familiar" for w in ("这", "本", "书", "有", "一", "页")},
+        {},
+        tmp_path,
+        Event(),
+        familiar={"千"},
+    )
+    assert [d.candidate.sentence for d in result.drafts] == [tight.sentence]
+    validate_audit(result.drafts[0])
 
 
 def test_a_repeated_row_that_misses_the_visible_characters_is_harmless() -> None:
