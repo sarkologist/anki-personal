@@ -46,7 +46,7 @@ tauri = "2.11.6"
 tauri-build = "2.6.3"
 
 # pinned
-unicase = "=2.9.0" # any changes could invalidate sqlite indexes
+unicase = "=2.10.0" # any changes could invalidate sqlite indexes
 
 # normal
 ammonia = "4.1.7"
