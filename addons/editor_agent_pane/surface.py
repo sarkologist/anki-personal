@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import difflib
 import html
+import itertools
 import json
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
+from .attachments import TRANSCRIPT, Attachment, user_label
 from .patches import (
     EditorSnapshot,
     MultiCardSnapshot,
@@ -54,8 +56,17 @@ class CreatePreview:
     duplicate_total: int = 0
 
 
-def surface_body() -> str:
-    return """
+def surface_body(*, quotable: bool = False) -> str:
+    """The transcript page. ``quotable`` adds an "Add to context" button for
+    selections, sent as an ``ADD_CONTEXT_COMMAND`` bridge command (see
+    ``parse_add_context_command``)."""
+    body = _SURFACE_BODY
+    if quotable:
+        body += _ADD_CONTEXT_SCRIPT.replace("__COMMAND__", ADD_CONTEXT_COMMAND)
+    return body
+
+
+_SURFACE_BODY = """
 <style>
 #agent-pane {
     box-sizing: border-box;
@@ -87,6 +98,38 @@ def surface_body() -> str:
 }
 .agent-message.user .agent-body {
     white-space: pre-wrap;
+}
+.agent-quote {
+    border-left: 3px solid var(--border, #ccc);
+    color: var(--fg-subtle, #666);
+    margin: 0;
+    padding-left: 8px;
+}
+mjx-container.agent-math-selected {
+    background: rgba(80, 140, 255, 0.3);
+    border-radius: 2px;
+}
+.agent-attachment {
+    margin-bottom: 8px;
+    white-space: normal;
+}
+.agent-attachment-label {
+    color: var(--fg-subtle, #666);
+    font-size: 0.82em;
+}
+.agent-attachment .agent-quote {
+    white-space: pre-wrap;
+}
+.agent-attachment-comment {
+    margin-top: 2px;
+    padding-left: 11px;
+    white-space: pre-wrap;
+}
+.agent-quote-button {
+    font-size: 0.85em;
+    padding: 2px 8px;
+    position: absolute;
+    z-index: 10;
 }
 .agent-selection-context {
     color: var(--fg-subtle, #666);
@@ -275,6 +318,123 @@ window.agentPane = (() => {
     const transcript = document.getElementById("agent-transcript");
     const proposal = document.getElementById("agent-proposal");
 
+    // Tag each rendered formula with its delimited TeX source, so selections
+    // and copies can turn it back into TeX (see agentPane.selectionText).
+    function annotateMath(node) {
+        const doc = MathJax.startup.document;
+        if (!doc || !doc.getMathItemsWithin) {
+            return;
+        }
+        for (const item of doc.getMathItemsWithin([node])) {
+            const root = item.typesetRoot;
+            if (!root || typeof item.math !== "string") {
+                continue;
+            }
+            const open = item.start && item.start.delim;
+            const close = item.end && item.end.delim;
+            root.setAttribute(
+                "data-agent-tex",
+                (open || (item.display ? "\\\\[" : "\\\\("))
+                    + item.math
+                    + (close || (item.display ? "\\\\]" : "\\\\)")),
+            );
+        }
+    }
+
+    function closestMath(node) {
+        const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+        return element ? element.closest("mjx-container") : null;
+    }
+
+    // The selected text, with each rendered formula replaced by its TeX
+    // source. A selection that starts or ends inside a formula takes all of
+    // it. Null when nothing in the pane is selected.
+    function selectionText() {
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+            return null;
+        }
+        // Only what is in the pane: Select All also takes the button.
+        const range = selection.getRangeAt(0).cloneRange();
+        const pane = document.getElementById("agent-pane");
+        const paneRange = document.createRange();
+        paneRange.selectNodeContents(pane);
+        if (range.compareBoundaryPoints(Range.START_TO_START, paneRange) < 0) {
+            range.setStart(pane, 0);
+        }
+        if (range.compareBoundaryPoints(Range.END_TO_END, paneRange) > 0) {
+            range.setEnd(pane, pane.childNodes.length);
+        }
+        if (range.collapsed) {
+            return null;
+        }
+        const startMath = closestMath(range.startContainer);
+        if (startMath) {
+            range.setStartBefore(startMath);
+        }
+        const endMath = closestMath(range.endContainer);
+        if (endMath) {
+            range.setEndAfter(endMath);
+        }
+        const fragment = range.cloneContents();
+        const formulas = fragment.querySelectorAll("mjx-container");
+        for (const math of formulas) {
+            const tex = math.getAttribute("data-agent-tex");
+            math.replaceWith(document.createTextNode(tex || math.textContent));
+        }
+        // innerText keeps line breaks, but only for rendered elements, so
+        // lay the copy out off-screen, with the white-space rule it came from.
+        const ancestor = closestElement(range.commonAncestorContainer);
+        const holder = document.createElement("div");
+        holder.style.position = "fixed";
+        holder.style.left = "-10000px";
+        holder.style.top = "0";
+        holder.style.whiteSpace = getComputedStyle(ancestor).whiteSpace;
+        holder.appendChild(fragment);
+        document.body.appendChild(holder);
+        const text = holder.innerText;
+        holder.remove();
+        // whose message it is from, when it is from one (an attachment shown
+        // in the user's message is not theirs)
+        const message = ancestor.closest(".agent-attachment")
+            ? null
+            : ancestor.closest(".agent-message");
+        const role = message && message.classList.contains("assistant")
+            ? "assistant"
+            : message && message.classList.contains("user")
+            ? "user"
+            : null;
+        return { text: text.trim(), hasMath: formulas.length > 0, role };
+    }
+
+    function closestElement(node) {
+        return node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    }
+
+    // Formulas have no selectable text, so mark the ones a selection takes.
+    document.addEventListener("selectionchange", () => {
+        const selection = window.getSelection();
+        const range = selection && selection.rangeCount && !selection.isCollapsed
+            ? selection.getRangeAt(0)
+            : null;
+        for (const math of document.querySelectorAll("#agent-pane mjx-container")) {
+            math.classList.toggle(
+                "agent-math-selected",
+                !!range && range.intersectsNode(math),
+            );
+        }
+    });
+
+    // Copying a formula gives its TeX rather than the rendered glyphs.
+    document.addEventListener("copy", (event) => {
+        const selected = selectionText();
+        if (!selected || !selected.hasMath || !event.clipboardData) {
+            return;
+        }
+        event.clipboardData.setData("text/plain", selected.text);
+        event.preventDefault();
+    });
+
     async function typeset(node) {
         if (!window.MathJax || !MathJax.startup) {
             return;
@@ -285,6 +445,7 @@ window.agentPane = (() => {
                 MathJax.typesetClear([node]);
             }
             await MathJax.typesetPromise([node]);
+            annotateMath(node);
         } catch (error) {
             console.warn("MathJax render failed", error);
         }
@@ -340,10 +501,93 @@ window.agentPane = (() => {
         clearProposal() {
             proposal.innerHTML = "";
         },
+        selectionText,
     };
 })();
 </script>
 """
+
+ADD_CONTEXT_COMMAND = "agentAddContext"
+
+_ADD_CONTEXT_SCRIPT = """
+<script>
+(() => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "agent-quote-button";
+    button.textContent = "Add to context";
+    button.title = "Attach the selection to your next message";
+    button.hidden = true;
+    document.body.appendChild(button);
+    let mouseDown = false;
+
+    function update() {
+        const selected = mouseDown ? null : window.agentPane.selectionText();
+        if (!selected || !selected.text) {
+            button.hidden = true;
+            return;
+        }
+        // Below the selection, at the end of its last line.
+        const range = window.getSelection().getRangeAt(0);
+        const rects = range.getClientRects();
+        const last = rects[rects.length - 1];
+        if (!last) {
+            button.hidden = true;
+            return;
+        }
+        button.hidden = false;
+        const maxLeft = document.documentElement.clientWidth - button.offsetWidth - 4;
+        const left = Math.max(4, Math.min(last.right, maxLeft));
+        const bottom = range.getBoundingClientRect().bottom;
+        button.style.left = `${left + window.scrollX}px`;
+        button.style.top = `${bottom + 4 + window.scrollY}px`;
+    }
+
+    // Keep the selection when the button is pressed.
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+    button.addEventListener("click", () => {
+        const selected = window.agentPane.selectionText();
+        if (selected && selected.text) {
+            pycmd(
+                "__COMMAND__:"
+                    + JSON.stringify({ text: selected.text, role: selected.role }),
+            );
+        }
+        window.getSelection().removeAllRanges();
+    });
+    document.addEventListener("mousedown", (event) => {
+        if (event.target !== button) {
+            mouseDown = true;
+            button.hidden = true;
+        }
+    });
+    document.addEventListener("mouseup", () => {
+        mouseDown = false;
+        setTimeout(update, 0);
+    });
+    document.addEventListener("selectionchange", update);
+    // Text reflows when the pane is resized; follow the selection.
+    window.addEventListener("resize", update);
+})();
+</script>
+"""
+
+
+def parse_add_context_command(cmd: str) -> Attachment | None:
+    """The selection of an "Add to context" press, or None for other
+    commands (or a malformed one)."""
+    prefix = ADD_CONTEXT_COMMAND + ":"
+    if not cmd.startswith(prefix):
+        return None
+    try:
+        data = json.loads(cmd[len(prefix) :])
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    return Attachment.from_dict(
+        {"source": TRANSCRIPT, "text": data.get("text"), "role": data.get("role")}
+    )
 
 
 def selection_context_excerpt(
@@ -367,8 +611,10 @@ def selection_context_label_text(selected_text: SelectedTextSnapshot) -> str:
 def render_user_message(
     prompt: str,
     selected_text: SelectedTextSnapshot | None = None,
+    attachments: Iterable[Attachment] = (),
 ) -> str:
-    body = _escaped_text(prompt)
+    body = "".join(_render_attachment(a) for a in attachments)
+    body += _render_user_text(prompt)
     if selected_text is not None:
         body += _render_selection_context(selected_text)
     return _message("You", body, css_class="user")
@@ -674,6 +920,39 @@ def _message(role: str, body: str, *, css_class: str) -> str:
     <div class="agent-body">{body}</div>
 </section>
 """
+
+
+def _render_attachment(attachment: Attachment) -> str:
+    comment = (
+        f'<div class="agent-attachment-comment">{_escaped_text(attachment.comment)}</div>'
+        if attachment.comment
+        else ""
+    )
+    return (
+        '<div class="agent-attachment">'
+        f'<div class="agent-attachment-label">{html.escape(user_label(attachment))}</div>'
+        f'<blockquote class="agent-quote">{_escaped_text(attachment.text.strip())}</blockquote>'
+        f"{comment}</div>"
+    )
+
+
+def _render_user_text(text: str) -> str:
+    """Escaped text, with runs of ``> `` lines shown as a quote."""
+    parts = []
+    for quoted, run in itertools.groupby(text.split("\n"), key=_is_quote_line):
+        lines = list(run)
+        if quoted:
+            inner = "\n".join(line[2:] for line in lines)
+            parts.append(
+                f'<blockquote class="agent-quote">{_escaped_text(inner)}</blockquote>'
+            )
+        else:
+            parts.append(_escaped_text("\n".join(lines)))
+    return "".join(parts)
+
+
+def _is_quote_line(line: str) -> bool:
+    return line == ">" or line.startswith("> ")
 
 
 def _escaped_text(text: str) -> str:
