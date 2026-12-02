@@ -123,13 +123,23 @@ in build scripts/tests is fine.
 
 ## Commit workflow
 
+<!-- shared:git-basics -->
+
+- Stage explicit paths; never `git add -A`, `git add .` or `git commit -a`.
+- Never fold edits you did not make into your own commit, and never discard or overwrite them. Whether to commit them separately is the repository's rule, else leave them and say so.
+- When another session is working in the checkout (a hook refuses your edit saying so, or edits you did not make appear while you work), move your work to a git worktree under `~/worktrees/<repo>/`, outside any synced folder. Land it the repository's way: through its pull request, or, where it commits to the default branch directly, by rebasing onto that branch and running `git merge --ff-only` in the main checkout, which refuses rather than overwrite edits there. Resolve conflicts keeping both sides' intent and re-run the checks; if you cannot tell what the other side intended, stop and say so. Where you cannot create or remove a worktree (a Cowork folder), work in the checkout and stage only the files you changed; if one of them also holds edits you did not make, leave it and say so.
+- Once the work has landed (its pull request merged, or its commits on the default branch) and the worktree has nothing uncommitted or untracked, remove the worktree and its branch. If it has not landed when you finish, leave it and say where it is.
+- `AGENTS.md` is the repository's one source of agent instructions; `CLAUDE.md`, if there is one, holds only `@AGENTS.md`. Add rules to `AGENTS.md`.
+
+<!-- /shared:git-basics -->
+
 Before implementing changes, create or switch to a dedicated git branch. Prefix
 the branch with the agent's name (`codex/`, `claude/`) unless the user
 requests a different branch name.
 
 After completing work, create a git commit unless the user says not to or the
 current interaction is quick development iteration that should remain
-uncommitted. Keep unrelated local changes out of the commit.
+uncommitted.
 
 ## Individual preferences
 
