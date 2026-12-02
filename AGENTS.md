@@ -123,13 +123,19 @@ in build scripts/tests is fine.
 
 ## Commit workflow
 
+<!-- shared:git-basics -->
+- Stage explicit paths; never `git add -A`, `git add .` or `git commit -a`.
+- Never fold edits already in the working tree into your own commit. Commit your work on its own; what happens to the earlier edits (commit them separately, leave them, or work in a worktree) is the repository's rule, else leave them and say so.
+- `AGENTS.md` is the repository's one source of agent instructions; `CLAUDE.md`, if there is one, holds only `@AGENTS.md`. Add rules to `AGENTS.md`.
+<!-- /shared:git-basics -->
+
 Before implementing changes, create or switch to a dedicated git branch. Prefix
 the branch with the agent's name (`codex/`, `claude/`) unless the user
 requests a different branch name.
 
 After completing work, create a git commit unless the user says not to or the
 current interaction is quick development iteration that should remain
-uncommitted. Keep unrelated local changes out of the commit.
+uncommitted.
 
 ## Individual preferences
 
