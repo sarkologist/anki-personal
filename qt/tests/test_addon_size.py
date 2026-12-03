@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Callable
@@ -30,8 +31,12 @@ NOT_SOURCE = {".md", ".json"}
 FORK = "sarkologist/anki-personal"
 
 
-def lines(path: Path) -> int:
-    text = path.read_text(encoding="utf-8")
+def lines(path: Path) -> int | None:
+    """None for a file that is not UTF-8 text (an image, audio): nothing to split."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
     return text.count("\n") + (0 if text == "" or text.endswith("\n") else 1)
 
 
@@ -42,8 +47,15 @@ def counted(paths: list[str]) -> list[str]:
 def source_files() -> list[str]:
     """Tracked files and new ones not ignored, so a new file counts before
     it is committed, and gitignored caches and user data never do."""
-    listed = git("ls-files", "-co", "--exclude-standard", "--", "addons")
-    return counted([p for p in listed.splitlines() if (ROOT / p).is_file()])
+    # -z: without it git quotes non-ASCII paths, which then match no file.
+    listed = git("ls-files", "-z", "-co", "--exclude-standard", "--", "addons")
+    return counted(
+        [
+            p
+            for p in listed.split("\0")
+            if p and (ROOT / p).is_file() and lines(ROOT / p) is not None
+        ]
+    )
 
 
 def well_formed(listing: Any, where: str) -> list[str]:
@@ -124,7 +136,7 @@ class AddonSize(unittest.TestCase):
         files = source_files()
         problems = []
         for f in files:
-            n = lines(ROOT / f)
+            n = lines(ROOT / f) or 0  # source_files() holds text only
             entry = listed.get(f)
             if entry is None:
                 if n > limit:
@@ -188,6 +200,12 @@ class RatchetMechanics(unittest.TestCase):
     def test_every_text_file_git_sees_counts_except_docs_and_data(self) -> None:
         listed = ["a/x.mjs", "a/y.tsx", "a/z.py", "a/README.md", "a/config.json"]
         self.assertEqual(counted(listed), ["a/x.mjs", "a/y.tsx", "a/z.py"])
+
+    def test_a_binary_file_is_not_text_to_count(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder) / "icon.png"
+            image.write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00")
+            self.assertIsNone(lines(image))
 
     def test_a_base_list_that_cannot_be_read_fails_instead_of_skipping(
         self,

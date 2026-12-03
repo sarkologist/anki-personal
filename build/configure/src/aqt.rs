@@ -370,7 +370,7 @@ fn check_python(build: &mut Build) -> Result<()> {
                 ":pylib:anki",
                 ":qt:aqt",
                 glob!["qt/tests/**"],
-                glob!["addons/**/*.{py,js,ts,svelte,css,html,json}"]
+                glob!["addons/**/*.{py,js,mjs,cjs,ts,tsx,jsx,svelte,css,html,json}"]
             ],
         },
     )
