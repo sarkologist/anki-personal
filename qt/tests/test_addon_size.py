@@ -21,13 +21,12 @@ import os
 import subprocess
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[2]
-ADDONS = ROOT / "addons"
 BASELINE = "qt/tests/addon_size_baseline.json"
-SOURCE = {".py", ".js", ".ts", ".css", ".html", ".svelte"}
-SKIP_DIRS = {"__pycache__", "user_files"}
+# Everything else under addons/ that git sees counts, whatever its extension.
+NOT_SOURCE = {".md", ".json"}
 FORK = "sarkologist/anki-personal"
 
 
@@ -36,14 +35,15 @@ def lines(path: Path) -> int:
     return text.count("\n") + (0 if text == "" or text.endswith("\n") else 1)
 
 
+def counted(paths: list[str]) -> list[str]:
+    return sorted(p for p in paths if Path(p).suffix not in NOT_SOURCE)
+
+
 def source_files() -> list[str]:
-    found = []
-    for folder, dirs, files in os.walk(ADDONS):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        for name in files:
-            if Path(name).suffix in SOURCE:
-                found.append((Path(folder) / name).relative_to(ROOT).as_posix())
-    return sorted(found)
+    """Tracked files and new ones not ignored, so a new file counts before
+    it is committed, and gitignored caches and user data never do."""
+    listed = git("ls-files", "-co", "--exclude-standard", "--", "addons")
+    return counted([p for p in listed.splitlines() if (ROOT / p).is_file()])
 
 
 def well_formed(listing: Any, where: str) -> list[str]:
@@ -93,17 +93,23 @@ def base_ref() -> str:
     return "origin/main"
 
 
-def base_listing(ref: str) -> Any:
-    """main's list; None if main has none yet; Ellipsis if there is no main."""
+def base_listing(ref: str, run: Callable[..., str] = git) -> Any:
+    """main's list; None if main has none yet; Ellipsis if there is no main.
+    A list main has but that cannot be read (CI's blob-less checkout fetches
+    it on demand) raises rather than skipping."""
     try:
-        git("rev-parse", "--verify", f"{ref}^{{commit}}")
+        run("rev-parse", "--verify", f"{ref}^{{commit}}")
     except (OSError, subprocess.CalledProcessError):
         return ...
-    try:
-        text = git("show", f"{ref}:{BASELINE}")
-    except subprocess.CalledProcessError:
+    if not run("ls-tree", "--name-only", ref, "--", BASELINE).strip():
         return None
-    return json.loads(text)
+    return json.loads(run("show", f"{ref}:{BASELINE}"))
+
+
+def missing_base_problem(ref: str, required: bool) -> str | None:
+    """Only CI's minilints job fetches main (ADDON_SIZE_REQUIRE_BASE); the
+    macOS job's pull-request checkout has no main, and skips."""
+    return f"{ref} is missing: the checkout must fetch it" if required else None
 
 
 class AddonSize(unittest.TestCase):
@@ -134,8 +140,7 @@ class AddonSize(unittest.TestCase):
                 )
             elif n <= limit:
                 problems.append(
-                    f"{f}: {n} lines, now within the limit: take it out of "
-                    f"{BASELINE}."
+                    f"{f}: {n} lines, now within the limit: take it out of {BASELINE}."
                 )
             elif n < entry:
                 problems.append(
@@ -153,9 +158,8 @@ class AddonSize(unittest.TestCase):
         ref = base_ref()
         base = base_listing(ref)
         if base is ...:
-            self.assertFalse(
-                os.environ.get("CI"), f"{ref} is missing on CI: fetch it"
-            )
+            required = bool(os.environ.get("ADDON_SIZE_REQUIRE_BASE"))
+            self.assertIsNone(missing_base_problem(ref, required))
             self.skipTest(f"no {ref} to compare with")
         if base is None:
             self.skipTest(f"{ref} has no {BASELINE} yet")
@@ -176,6 +180,37 @@ class AddonSize(unittest.TestCase):
             elif n > was:
                 problems.append(f"{f} went up from {was} to {n}")
         self.assertEqual(problems, [], "Split the file instead of raising the list.")
+
+
+class RatchetMechanics(unittest.TestCase):
+    """Ways the ratchet could pass or fail for the wrong reason."""
+
+    def test_every_text_file_git_sees_counts_except_docs_and_data(self) -> None:
+        listed = ["a/x.mjs", "a/y.tsx", "a/z.py", "a/README.md", "a/config.json"]
+        self.assertEqual(counted(listed), ["a/x.mjs", "a/y.tsx", "a/z.py"])
+
+    def test_a_base_list_that_cannot_be_read_fails_instead_of_skipping(
+        self,
+    ) -> None:
+        def fake_git(*args: str) -> str:
+            if args[0] == "show":
+                raise subprocess.CalledProcessError(128, "git show")
+            return BASELINE + "\n" if args[0] == "ls-tree" else "abc\n"
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            base_listing("origin/main", fake_git)
+
+    def test_a_base_without_the_list_has_none(self) -> None:
+        def fake_git(*args: str) -> str:
+            return "" if args[0] == "ls-tree" else "abc\n"
+
+        self.assertIsNone(base_listing("origin/main", fake_git))
+
+    def test_a_missing_main_fails_only_where_it_is_required(self) -> None:
+        self.assertIsNone(missing_base_problem("origin/main", required=False))
+        self.assertIn(
+            "origin/main", missing_base_problem("origin/main", required=True) or ""
+        )
 
 
 if __name__ == "__main__":
