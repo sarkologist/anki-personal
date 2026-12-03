@@ -27,6 +27,11 @@ jobs:
       - name: Test cargo-deny repair security gates
         run: python3 -m unittest discover -s .github/scripts/tests
 
+      # Also runs in check:pytest; here so every pull request runs it, since
+      # check (macos) is skipped on pull requests without the check:macos label.
+      - name: Add-on file size ratchet
+        run: python3 qt/tests/test_addon_size.py
+
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
 
