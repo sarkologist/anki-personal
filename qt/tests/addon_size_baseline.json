@@ -1,7 +1,6 @@
 {
   "limit": 1500,
   "files": {
-    "addons/chinese_frontier/collection.py": 2083,
     "addons/editor_agent_pane/runtime.py": 2247
   }
 }
