@@ -213,7 +213,7 @@ exactly as requested repairs are not. The settings dialog shows the collision.
 `avoid_words`, `reported_confusions` and `existing_cards=1`, which the writer and
 reviewer prompts already consume and `validate_candidate` already enforces.
 
-**`collection.py`**
+**`collection.py`** (the fix functions have since moved to `fixes.py`)
 
 - `request_fix(col, card_id, *, word, definition, reasons, note, avoid_words,
   answered)`: validates like `record_feedback` (reasons known, avoid words are

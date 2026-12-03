@@ -35,6 +35,17 @@ jobs:
         env:
           CONTRIBUTORS_BYPASS_EMAILS: ${{ vars.CONTRIBUTORS_BYPASS_EMAILS }}
 
+      # Also runs in check:pytest; here so every pull request runs it, since
+      # check (macos) is skipped on pull requests without the check:macos label.
+      # Runs even if minilints failed, so neither result hides the other.
+      - name: Add-on file size ratchet
+        if: ${{ !cancelled() }}
+        run: python3 qt/tests/test_addon_size.py
+        env:
+          ADDON_SIZE_REQUIRE_BASE: "1"
+          # On a push to main, compare with main before the push, not itself.
+          ADDON_SIZE_BASE_REF: ${{ github.event_name == 'push' && github.event.before || '' }}
+
   # Lightweight formatting checks (no build outputs needed).
   # Uses individual tool installs instead of setup-anki to stay fast.
   format:

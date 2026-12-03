@@ -365,7 +365,13 @@ fn check_python(build: &mut Build) -> Result<()> {
         PythonTest {
             folder: "qt/tests",
             python_path: &["pylib", "$builddir/pylib", "$builddir/qt"],
-            deps: inputs![":pylib:anki", ":qt:aqt", glob!["qt/tests/**"]],
+            // The add-ons' tests live here too: rerun them when an add-on changes.
+            deps: inputs![
+                ":pylib:anki",
+                ":qt:aqt",
+                glob!["qt/tests/**"],
+                glob!["addons/**/*.{py,js,mjs,cjs,ts,tsx,jsx,svelte,css,html,json}"]
+            ],
         },
     )
 }
