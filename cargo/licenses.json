@@ -3448,7 +3448,7 @@
     "repository": "https://github.com/serde-rs/serde"
   },
   {
-    "authors": "Erick Tryzelaar <erick.tryzelaar@gmail.com>|David Tolnay <dtolnay@gmail.com>",
+    "authors": null,
     "description": "A JSON serialization file format",
     "license": "Apache-2.0 OR MIT",
     "license_file": null,
