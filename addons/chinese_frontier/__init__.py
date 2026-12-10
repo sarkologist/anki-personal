@@ -21,6 +21,9 @@ def _install() -> None:
         from .french.runtime import install as install_french
 
         install_french()
+        from .english.runtime import install as install_english
+
+        install_english()
 
 
 _install()

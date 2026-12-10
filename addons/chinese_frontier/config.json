@@ -32,5 +32,8 @@
     "max_batches_per_cycle": 32,
     "refill_retry_seconds": 1800,
     "buffer_notes": 4,
-    "lookahead_days": 2
+    "lookahead_days": 2,
+    "english": {
+        "max_calls_per_day": 20
+    }
 }
