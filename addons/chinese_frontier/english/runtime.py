@@ -6,6 +6,7 @@ reviewer, and repair held notes one at a time in the background."""
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from threading import Event
@@ -15,8 +16,8 @@ from anki.collection import OpChanges
 from anki.notes import NoteId
 from aqt import gui_hooks, mw
 from aqt.operations import CollectionOp, QueryOp
-from aqt.qt import QAction, QFileDialog, QTimer, qconnect
-from aqt.utils import getText, showInfo, showWarning, tooltip
+from aqt.qt import QAction, QFileDialog, QInputDialog, QTimer, qconnect
+from aqt.utils import showInfo, showWarning, tooltip
 
 from .. import panels
 from ..panels import field
@@ -218,17 +219,21 @@ class Controller:
     # Attaching a book
 
     def attach_dialog(self) -> None:
+        """QInputDialog, not aqt.utils.getText: Anki Shell's plugin host has
+        only the former, and its QFileDialog can't pick files."""
         if not mw or not mw.col:
             return
-        path, _ = QFileDialog.getOpenFileName(
-            mw, "Attach a book to English Frontier", "", "EPUB books (*.epub)"
-        )
+        title = "Attach a book to English Frontier"
+        pick = getattr(QFileDialog, "getOpenFileName", None)
+        if callable(pick):
+            path, _ = pick(mw, title, "", "EPUB books (*.epub)")
+        else:
+            path, ok = QInputDialog.getText(mw, title, "Path to the book's .epub file:")
+            path = os.path.expanduser(path.strip()) if ok else ""
         if not path:
             return
-        tag, ok = getText(
-            "The tag every note from this book has (e.g. kasch):",
-            parent=mw,
-            title="English Frontier",
+        tag, ok = QInputDialog.getText(
+            mw, title, "The tag every note from this book has (e.g. kasch):"
         )
         if not ok or not tag.strip():
             return

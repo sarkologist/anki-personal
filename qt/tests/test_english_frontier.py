@@ -866,3 +866,40 @@ def test_a_failed_attach_keeps_the_stored_book(
     controller.attach(other, "nothing-has-this-tag", slug="testing")
     assert stored.read_text(encoding="utf-8") == before
     assert warnings
+
+
+# In the shell's aqt, attaching asks for the path and tag in text dialogs.
+SHELL_ATTACH = """
+from types import SimpleNamespace
+from chinese_frontier.english import runtime
+asked, attached = [], []
+runtime.QInputDialog.getText = staticmethod(
+    lambda parent, title, label, *a, **k: asked.append(label)
+    or (("~/book.epub" if "epub" in label else "kasch"), True)
+)
+runtime.mw = SimpleNamespace(col=object())
+c = runtime.Controller()
+c.attach = lambda path, tag: attached.append((path.name, tag))
+c.attach_dialog()
+assert attached == [("book.epub", "kasch")], (asked, attached)
+"""
+
+
+def test_the_add_on_loads_in_anki_shells_plugin_host():
+    """The shell's plugin host has its own aqt: an English import it lacks
+    would fail the whole add-on there, Chinese and French included."""
+    import os
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[2]
+    paths = [str(p) for p in sys.path if p.endswith(("out/pylib", "out/qt"))]
+    paths += [str(repo / "pylib"), str(repo / "addons")]
+    shim = repo / "shell" / "plugin_host"
+    result = subprocess.run(
+        [sys.executable, "-c", SHELL_ATTACH],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join([str(shim), *paths])},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-500:]
