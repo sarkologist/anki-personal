@@ -656,13 +656,20 @@ def controller(monkeypatch, collection, book, tmp_path):
 
     class ImmediateOp:
         def __init__(self, parent, op):
-            self.result = op(collection)
+            self.error = None
+            try:
+                self.result = op(collection)
+            except Exception as exc:
+                self.error = exc
 
         def success(self, done):
-            done(self.result)
+            if self.error is None:
+                done(self.result)
             return self
 
-        def failure(self, _f):
+        def failure(self, f):
+            if self.error is not None:
+                f(self.error)
             return self
 
         def run_in_background(self, **_kwargs):
@@ -737,7 +744,7 @@ def test_english_has_its_own_daily_call_cap(controller, collection, book, monkey
     from chinese_frontier.english import runtime
     from chinese_frontier.english.collection import HOLD_TAG
 
-    controller.spend(18)
+    controller.spend(18, collection.sched.today)
     note = attached(collection, book)
     monkeypatch.setattr(
         runtime, "CliGenerator", lambda _c, _s: pytest.fail("no call over the cap")
@@ -778,3 +785,84 @@ def test_the_reviewer_listing_the_cards_own_term_does_not_reject_it(book):
     assert isinstance(
         repair(FakeGenerator(written(), review), job(book), book), Repaired
     )
+
+
+def test_the_reviewer_sees_the_book_around_the_passage_and_is_told_it_is_verbatim(
+    book,
+):
+    from chinese_frontier.english.generation import reviewer_prompt
+
+    prompt = reviewer_prompt(job(book), repaired(chapter="introduction"), book)
+    assert "already been checked by code to be verbatim" in prompt
+    assert "Nobody spoke of it at dinner." in prompt
+    assert "only on the back" in prompt
+
+
+# Review findings
+
+
+def test_a_held_note_whose_feedback_record_is_gone_is_not_repaired(collection, book):
+    from chinese_frontier.english.collection import (
+        CONFIG,
+        record_feedback,
+        repair_job,
+        settings,
+    )
+
+    note = attached(collection, book)
+    record_feedback(collection, note.id, answered="dharma")
+    # Another device's config write won the sync; the held tag still arrived.
+    collection.set_config(CONFIG, {**settings(collection), "notes": {}})
+    assert repair_job(collection, note.id, book) is None
+
+
+def test_a_repair_for_withdrawn_feedback_is_dropped(collection, book):
+    from chinese_frontier.english.collection import (
+        apply_repair,
+        record_feedback,
+        repair_job,
+    )
+
+    note = attached(collection, book)
+    record_feedback(collection, note.id, answered="foo")
+    job = repair_job(collection, note.id, book)
+    collection.undo()
+    record_feedback(collection, note.id, answered="bar")
+    assert apply_repair(collection, job, repaired(chapter="introduction"), "x") is None
+
+
+def test_markup_in_a_cue_or_term_is_rejected(book):
+    assert problems(rta(cue="<b>ṛ</b>"), book)
+    assert problems(rta(cue="ṛ & co"), book)
+
+
+def test_a_failed_attach_keeps_the_stored_book(
+    controller, collection, book, tmp_path, monkeypatch
+):
+    from chinese_frontier.english import runtime
+
+    class ImmediateQuery:
+        def __init__(self, parent, op, success):
+            self.op, self.done = op, success
+
+        def failure(self, f):
+            self.fail = f
+            return self
+
+        def without_collection(self):
+            return self
+
+        def run_in_background(self, **_kwargs):
+            self.done(self.op(None))
+
+    warnings = []
+    monkeypatch.setattr(runtime, "QueryOp", ImmediateQuery)
+    monkeypatch.setattr(runtime, "showWarning", warnings.append)
+    stored = runtime.FOLDER / "books" / "testing.json"
+    before = stored.read_text(encoding="utf-8")
+    other = tmp_path / "other.epub"
+    make_epub(other)
+    add_book_note(collection, tags=("unrelated",))
+    controller.attach(other, "nothing-has-this-tag", slug="testing")
+    assert stored.read_text(encoding="utf-8") == before
+    assert warnings

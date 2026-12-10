@@ -228,7 +228,10 @@ def repair_job(col: Collection, note_id: int, book: Book) -> Job | None:
     located = parsed and book.locate(parsed.candidate.passage)
     if not parsed or not located:
         return None
-    record = settings(col)["notes"].get(str(note_id), {})
+    record = settings(col)["notes"].get(str(note_id))
+    if not record or not record.get("feedback"):
+        # Held with no feedback: another device's config write won the sync.
+        return None
     return Job(
         note_id,
         book.slug,
@@ -250,7 +253,7 @@ def _current(
     if (
         HOLD_TAG not in note.tags
         or record is None
-        or len(record.get("feedback", [])) != len(job.feedback)
+        or list(record.get("feedback", [])) != list(job.feedback)
         or (note["Text"], note["Extra"], note["source"]) != job.fields
     ):
         return None

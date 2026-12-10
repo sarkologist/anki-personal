@@ -5,13 +5,13 @@ books later), with the same feedback loop Chinese and French Frontier have.
 
 ## How it differs from Chinese/French
 
-| | Chinese/French | English |
-|---|---|---|
-| Targets | frontier words from a word list | terms from a book: foreign words, literary English, the author's own terms |
-| Context | a new sentence written from known words | the book's own passage, verbatim |
-| Machinery | segmentation, known-word gates, sentence checker | verbatim check, book search |
-| Repair | rewrite the sentence | longer passage, another occurrence, cue, or drop |
-| Admission | trickle to new/day | one reviewed batch per book |
+|           | Chinese/French                                   | English                                                                    |
+| --------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Targets   | frontier words from a word list                  | terms from a book: foreign words, literary English, the author's own terms |
+| Context   | a new sentence written from known words          | the book's own passage, verbatim                                           |
+| Machinery | segmentation, known-word gates, sentence checker | verbatim check, book search                                                |
+| Repair    | rewrite the sentence                             | longer passage, another occurrence, cue, or drop                           |
+| Admission | trickle to new/day                               | one reviewed batch per book                                                |
 
 Card rules are the Kasch pipeline's (`~/anki-kasch-frontier/SPEC.md`,
 `REVIEW.md`): one target per note, the passage must rule out every answer the
@@ -65,6 +65,13 @@ learner could give, cue ladder longer passage → semantic cue → first letters
 
 ## Status
 
-- [ ] Phase 1 implemented, tested, verified in a throwaway profile
+- [x] Phase 1 implemented and tested; verified in a throwaway profile with the
+      real epub and real model calls (feedback → hold → repair lands)
 - [ ] Phase 1 deployed and Kasch notes adopted
 - [ ] Phase 2
+
+## Learnt in testing
+
+- Reviewers list the card's own term as an alternative; it never counts.
+- The reviewer must be told the passage is already checked verbatim and where
+  Extra shows, or it rejects for checks it can't do and for conditionals.

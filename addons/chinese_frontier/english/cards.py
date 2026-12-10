@@ -182,6 +182,9 @@ def problems(c: Candidate, book: Book) -> list[str]:
     words = len(c.passage.replace("[[", "").replace("]]", "").split())
     if words > MAX_WORDS:
         errors.append(f"passage is {words} words; keep it under {MAX_WORDS}")
-    if c.cue and "}}" in c.cue:
-        errors.append("cue may not contain }}")
+    # The cue and term go into the note unescaped, as the pipeline wrote them.
+    for name in ("cue", "term"):
+        value = getattr(c, name) or ""
+        if any(ch in value for ch in "<>&") or "}}" in value or "::" in value:
+            errors.append(f"{name} may not contain <, >, &, :: or }}}}")
     return errors

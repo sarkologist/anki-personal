@@ -7,8 +7,8 @@ reviewer must test every answer that could fill the blank."""
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .book import Book, Excerpt
@@ -25,6 +25,8 @@ Each note makes two cloze cards from one passage of the book:
   produce the term.
 - meaning card: the passage with the term visible and the meaning hidden (the
   inline gloss, if any, hidden too). The learner must produce the meaning.
+The headword line, literal translation and note are shown only on the back
+of both cards, after the answer.
 
 Rules:
 1. One target per note.
@@ -260,14 +262,21 @@ def reviewer_prompt(job: Any, candidate: Candidate, book: Book) -> str:
             "",
         ]
     lines += [
+        "The passage has already been checked by code to be verbatim from the"
+        " book; do not check that again. The book text around it, for its sense:",
+        "",
+        *(e.text for e in _excerpts(book, candidate)[:1]),
+        "",
         "Answer the term card yourself as the learner: someone who has read the"
         " book closely, knows English well, has intermediate French and knows"
         " the book's other terms. In alternatives, list every answer you"
         " considered other than the term; fits is true if it fills the blank as"
-        " well as the term given everything shown. In problems, list anything"
-        " wrong: a wrong meaning, literal or fact in the note, a meaning card"
-        " that gives the meaning away, a cue that is not needed. approved is"
-        " true only if no alternative fits and there are no problems.",
+        " well as the term given everything shown. In problems, list only what"
+        " is definitely wrong with the card as given: a wrong meaning, literal"
+        " or fact in the note, a meaning card that gives the meaning away, a cue"
+        " that is not needed. No conditional or possible problems, and nothing"
+        " the card already does right. approved is true only if no alternative"
+        " fits and there are no problems.",
     ]
     return "\n".join(lines)
 

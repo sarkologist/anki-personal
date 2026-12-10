@@ -64,6 +64,7 @@ class Controller:
         self.retry_after: dict[int, float] = {}
         self.status = ""
         self.timer: Any = None
+        self.day = 0
 
     # Settings and state
 
@@ -89,13 +90,18 @@ class Controller:
         cap = self.cap()
         return max(0, cap - used)
 
-    def spend(self, calls: int) -> None:
-        day = mw.col.sched.today
-        left = self.calls_left()
-        cap = self.cap()
+    def spend(self, calls: int, day: int) -> None:
+        """Count calls against `day`, the Anki day the repair started on."""
+        if not calls:
+            return
+        try:
+            state = json.loads(self.state_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        used = state.get("calls", 0) if state.get("day") == day else 0
         FOLDER.mkdir(parents=True, exist_ok=True)
         self.state_path().write_text(
-            json.dumps({"day": day, "calls": cap - left + calls}), encoding="utf-8"
+            json.dumps({"day": day, "calls": used + calls}), encoding="utf-8"
         )
 
     def book(self, slug: str) -> Book | None:
@@ -226,26 +232,32 @@ class Controller:
         )
         if not ok or not tag.strip():
             return
-        tag = tag.strip()
+        self.attach(Path(path), tag.strip())
+
+    def attach(self, path: Path, tag: str, slug: str = "") -> None:
+        """The stored book is replaced only once its notes are adopted, so a
+        failed attach of another edition can't strand the held notes."""
 
         def extracted(book: Book) -> None:
-            self.books[book.slug] = book
             CollectionOp(parent=mw, op=lambda col: attach_book(col, book, tag)).success(
                 lambda result: self.attached(book, result)
             ).failure(lambda exc: showWarning(str(exc))).run_in_background(
                 initiator=self
             )
 
-        def extract() -> Book:
-            book = read_epub(Path(path))
-            book.save(FOLDER / "books")
-            return book
-
-        QueryOp(parent=mw, op=lambda _col: extract(), success=extracted).failure(
+        QueryOp(
+            parent=mw, op=lambda _col: read_epub(path, slug), success=extracted
+        ).failure(
             lambda exc: showWarning(f"Could not read the book: {exc}")
         ).without_collection().run_in_background()
 
     def attached(self, book: Book, result: Adoption) -> None:
+        book.save(FOLDER / "books")
+        self.books[book.slug] = book
+        # Notes waiting for this book can be repaired now.
+        self.retry_after = {
+            n: t for n, t in self.retry_after.items() if t != float("inf")
+        }
         lines = [
             f"{book.title}: {len(result.adopted)} notes are English Frontier notes."
         ]
@@ -283,15 +295,29 @@ class Controller:
             return self.kick()
         job = repair_job(mw.col, note_id, book)
         if job is None:
+            self.busy = True
             CollectionOp(
                 parent=mw,
-                op=lambda col: hand_over(col, note_id, "its fields or passage changed"),
-            ).success(lambda _changes: self.kick()).run_in_background(initiator=self)
+                op=lambda col: hand_over(
+                    col, note_id, "its fields, passage or feedback changed"
+                ),
+            ).success(lambda _changes: self.settled()).failure(
+                lambda exc: self.settled(note_id, exc)
+            ).run_in_background(initiator=self)
             return
         self.run(job, book)
 
+    def settled(self, note_id: int | None = None, exc: Exception | None = None) -> None:
+        """An outcome landed (or failed to); the next held note may start."""
+        self.busy = False
+        if exc is not None and note_id is not None:
+            self.status = f"English Frontier could not save a repair: {exc}"
+            self.retry_after[note_id] = time.time() + RETRY_SECONDS
+        self.kick()
+
     def run(self, job: Job, book: Book) -> None:
         self.busy = True
+        self.day = mw.col.sched.today
         left = self.calls_left()
         config = {**self.config(), CALL_BUDGET: CallBudget(left)}
         stop = self.stop
@@ -307,38 +333,48 @@ class Controller:
                 exc.calls = left - config[CALL_BUDGET].remaining  # type: ignore[attr-defined]
                 raise
 
+        day = self.day
         mw.taskman.run_in_background(
-            work, lambda future: self.finished(job, stop, future), uses_collection=False
+            work,
+            lambda future: self.finished(job, stop, day, future),
+            uses_collection=False,
         )
 
-    def finished(self, job: Job, stop: Event, future: Any) -> None:
-        self.busy = False
-        self.status = ""
-        if stop.is_set() or not mw.col:
-            return
+    def finished(self, job: Job, stop: Event, day: int, future: Any) -> None:
         try:
             result, calls = future.result()
-        except CallBudgetExhausted as exc:
-            self.spend(getattr(exc, "calls", 0))
+        except BaseException as exc:
+            result, calls = exc, getattr(exc, "calls", 0)
+        # Calls made before a stop still count.
+        self.spend(calls, day)
+        if stop.is_set() or not mw.col:
+            # A later profile's controller state is not this job's to touch.
+            return
+        self.status = ""
+        if isinstance(result, CallBudgetExhausted):
+            self.busy = False
             self.later(3600)
             return
-        except GenerationStopped:
+        if isinstance(result, GenerationStopped):
+            self.busy = False
             return
-        except Exception as exc:
-            self.spend(getattr(exc, "calls", 0))
-            self.status = f"English Frontier repair failed: {exc}"
+        if isinstance(result, BaseException):
+            self.busy = False
+            self.status = f"English Frontier repair failed: {result}"
             self.retry_after[job.note_id] = time.time() + RETRY_SECONDS
             self.later(RETRY_SECONDS)
             return
-        self.spend(calls)
+        # busy stays set until the outcome is saved, so no second repair of
+        # this note starts in between.
         if isinstance(result, Repaired):
             CollectionOp(
                 parent=mw,
-                op=lambda col: (
+                op=lambda col: Saved(
                     apply_repair(col, job, result.candidate, result.title)
-                    or OpChanges()
                 ),
-            ).success(lambda _c: self.repaired(job)).run_in_background(initiator=self)
+            ).success(lambda saved: self.repaired(job, saved)).failure(
+                lambda exc: self.settled(job.note_id, exc)
+            ).run_in_background(initiator=self)
             return
         assert isinstance(result, Failed)
         self.retry_after[job.note_id] = time.time() + RETRY_SECONDS
@@ -347,18 +383,28 @@ class Controller:
             op=lambda col: record_failure(
                 col, job, result.reason, give_up=result.give_up
             ),
-        ).success(lambda outcome: self.failed(job, outcome)).run_in_background(
-            initiator=self
-        )
+        ).success(lambda outcome: self.failed(job, outcome)).failure(
+            lambda exc: self.settled(job.note_id, exc)
+        ).run_in_background(initiator=self)
 
-    def repaired(self, job: Job) -> None:
-        tooltip(f"Repaired the card for {job.candidate.headword}.")
-        self.kick()
+    def repaired(self, job: Job, saved: Saved) -> None:
+        # A stale repair (the note or its feedback changed) wrote nothing.
+        if saved.applied:
+            tooltip(f"Repaired the card for {job.candidate.headword}.")
+        self.settled()
 
     def failed(self, job: Job, outcome: Any) -> None:
         if outcome.handed_over:
             tooltip(f"Couldn't repair {job.candidate.headword}; tagged {MANUAL_TAG}.")
-        self.kick()
+        self.settled()
+
+
+class Saved:
+    """apply_repair's result as a CollectionOp result: it needs `changes`."""
+
+    def __init__(self, changes: OpChanges | None) -> None:
+        self.applied = changes is not None
+        self.changes = changes or OpChanges()
 
 
 _controller: Controller | None = None
