@@ -68,3 +68,9 @@ No retry changes quality requirements.
 - French `minimum_vocabulary_level`: 0 estimates target difficulty from reviewed
   content words; 1–6 explicitly select an A1–C2 vocabulary floor. Already covered
   targets remain excluded, and context evidence/quality checks are unchanged.
+
+English settings live in the `english` object. `provider`, `claude_model`,
+`claude_effort`, `codex_model`, CLI paths and `timeout_seconds` override the
+shared defaults for English only; `max_calls_per_day` (20) caps English repair
+calls per Anki day. Tools → Attach a book to English Frontier adopts the notes
+made from a book. See the [English Frontier plan](../../english-frontier-plan.md).
