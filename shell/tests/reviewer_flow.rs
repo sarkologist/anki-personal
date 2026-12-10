@@ -350,13 +350,11 @@ fn closing_the_editor_without_changes_doesnt_redraw() {
 }
 
 #[test]
-fn space_rates_the_card_only_if_the_preference_says_so() {
+fn space_never_rates_the_card() {
     let col = collection();
     add_note(&col.api, "Basic", &["q", "a"]);
     let (mut r, _) = started(&col);
     reveal(&col, &mut r, "");
-    assert!(js(&r.enter_key()).contains("pycmd('ease'"));
-    r.spacebar_rates_card = false;
     assert!(r.enter_key().is_empty());
 }
 

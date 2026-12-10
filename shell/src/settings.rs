@@ -46,8 +46,6 @@ pub struct Settings {
     /// The shell's own shortcut overrides: action -> combos (see
     /// `crate::shortcuts::DEFAULTS`).
     pub shortcuts: BTreeMap<String, Vec<String>>,
-    /// Space/Enter rate the card on the answer side (imported; default on).
-    pub spacebar_rates_card: Option<bool>,
     /// Add-ons to run in the plugin host: folder names in the old Anki's
     /// `addons21` (they share its config and files). None by default.
     pub plugins: Vec<String>,
@@ -125,7 +123,6 @@ struct Imported {
     last_loaded: Option<String>,
     #[serde(default)]
     answer_keys: BTreeMap<String, String>,
-    spacebar_rates_card: Option<bool>,
     /// `aqt.theme.Theme` as an int
     theme: Option<i64>,
     latex_commands: Option<LatexCommands>,
@@ -298,7 +295,6 @@ impl Settings {
         }
         self.answer_keys =
             crate::shortcuts::import_answer_keys(&self.anki_base(), &imported.answer_keys);
-        self.spacebar_rates_card = imported.spacebar_rates_card;
         // "follow the system" if it has none, so no backfill runs later
         self.anki_theme = Some(
             imported
@@ -338,7 +334,7 @@ mod test {
         "currentSyncUrl": "https://sync10.ankiweb.net/", "customSyncUrl": "",
         "syncMedia": true, "autoSync": false}, {"name": "Other"}],
         "lastLoaded": "User 1", "answerKeys": {"1": "1", "2": "2", "3": "3", "4": "x"},
-        "spacebarRatesCard": false, "theme": 2,
+        "theme": 2,
         "latexCommands": {"png": [["pdflatex", "tmp.tex"], ["sips", "tmp.pdf"]]}}"#;
 
     #[test]
@@ -369,7 +365,6 @@ mod test {
         assert_eq!(settings.startup_profile(), Some("User 1"));
         assert!(settings.imported_at.is_some());
         assert_eq!(settings.answer_keys[3], vec!["x"]);
-        assert_eq!(settings.spacebar_rates_card, Some(false));
         assert_eq!(settings.theme_pref(), ThemePref::Dark);
         let latex = settings.latex_toolchain();
         assert_eq!(latex.png.unwrap()[1], vec!["sips", "tmp.pdf"]);

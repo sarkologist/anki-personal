@@ -53,11 +53,3 @@ function showAnswer(txt: string, stopTimer = false): void {
     document.getElementById("middle").innerHTML = txt;
     timerStopped = stopTimer;
 }
-
-function selectedAnswerButton(): string {
-    const node = document.activeElement as HTMLElement;
-    if (!node) {
-        return;
-    }
-    return node.dataset.ease;
-}
