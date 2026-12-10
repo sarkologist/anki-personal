@@ -130,9 +130,6 @@ pub struct Reviewer {
     timebox: Option<(Instant, u32)>,
     reps: u32,
     pub night_mode: bool,
-    /// Space/Enter answer Good on the answer side (the old Anki's
-    /// preference).
-    pub spacebar_rates_card: bool,
     media_dir: Option<std::path::PathBuf>,
 }
 
@@ -167,7 +164,6 @@ impl Default for Reviewer {
             timebox: None,
             reps: 0,
             night_mode: false,
-            spacebar_rates_card: true,
             media_dir: None,
         }
     }
@@ -749,16 +745,11 @@ impl Reviewer {
         self.next_card(api)
     }
 
-    /// Space/Enter (`onEnterKey`): show the answer, or answer with the
-    /// focused button (`selectedAnswerButton`), else the default (Good).
+    /// Space/Enter (`onEnterKey`): show the answer. They never rate the
+    /// card: only the answer keys do.
     pub fn enter_key(&self) -> Vec<Effect> {
         match self.side() {
             Some(Side::Question) => self.request_answer(),
-            Some(Side::Answer) if self.spacebar_rates_card => vec![Effect::Js(
-                "pycmd('ease' + (['1','2','3','4'].includes(String(_shellBottomSelected())) \
-                 ? _shellBottomSelected() : '3'));"
-                    .into(),
-            )],
             _ => vec![],
         }
     }

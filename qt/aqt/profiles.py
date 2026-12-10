@@ -588,12 +588,6 @@ create table if not exists profiles
         self.meta["minimalist_mode"] = on
         gui_hooks.body_classes_need_update()
 
-    def spacebar_rates_card(self) -> bool:
-        return self.meta.get("spacebar_rates_card", True)
-
-    def set_spacebar_rates_card(self, on: bool) -> None:
-        self.meta["spacebar_rates_card"] = on
-
     def get_answer_key(self, ease: int) -> str | None:
         return self.meta.setdefault("answer_keys", self.default_answer_keys).get(ease)
 

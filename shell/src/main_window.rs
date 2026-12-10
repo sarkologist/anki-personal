@@ -186,10 +186,8 @@ pub fn start_review(ui: &Arc<Ui>) {
     };
     enter(ui, MainState::Review);
     let effects = {
-        let spacebar_rates_card = ui.settings.lock().unwrap().spacebar_rates_card;
         let mut r = ui.main.reviewer.lock().unwrap();
         r.night_mode = ui.shell.night.get();
-        r.spacebar_rates_card = spacebar_rates_card.unwrap_or(true);
         r.start(&ui.shell.api, media)
     };
     apply(ui, effects);
@@ -351,13 +349,6 @@ const REVIEWER_CHROME_JS: &str = r#"(() => {
         pending.splice(0).forEach(([fn, args]) => call(fn, args));
     });
     window._shellBottomCall = (fn, args) => ready ? call(fn, args) : pending.push([fn, args]);
-    window._shellBottomSelected = () => {
-        try {
-            return bottom.contentWindow.selectedAnswerButton();
-        } catch (e) {
-            return undefined;
-        }
-    };
 
     // `log`: the last few playback events, for diagnosing audio
     const av = { queue: [], cur: null, idle: [], log: [] };

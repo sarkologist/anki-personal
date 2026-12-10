@@ -655,20 +655,9 @@ class Reviewer:
         gui_hooks.audio_did_seek_relative(self.web, self.seek_secs)
 
     def onEnterKey(self) -> None:
+        # Space/Enter only show the answer: only the answer keys rate a card.
         if self.state == "question":
             self._getTypedAnswer()
-        elif self.state == "answer" and aqt.mw.pm.spacebar_rates_card():
-            self.bottom.web.evalWithCallback(
-                "selectedAnswerButton()", self._onAnswerButton
-            )
-
-    def _onAnswerButton(self, val: str) -> None:
-        # button selected?
-        if val and val in "1234":
-            val2: Literal[1, 2, 3, 4] = int(val)  # type: ignore
-            self._answerCard(val2)
-        else:
-            self._answerCard(self._defaultEase())
 
     def _linkHandler(self, url: str) -> None:
         if url == "ans":
