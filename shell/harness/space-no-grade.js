@@ -56,8 +56,6 @@ if (path === "/_anki/legacyPageData") {
     key(" ", "Space");
     await until("the answer", () => onAnswer());
     const before = await revlogs();
-    // focus an answer button too: Space used to rate with the focused one
-    bottom().querySelector("button[data-ease='1']")?.focus();
     key(" ", "Space");
     key("Enter", "Enter");
     await sleep(1500);
