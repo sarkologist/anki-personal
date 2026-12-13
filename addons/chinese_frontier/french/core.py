@@ -211,7 +211,9 @@ class WordCheck:
 
     Cards cover only part of what a learner knows, so the add-on does not guess:
     only words checked as new become vocabulary targets, and words checked as
-    known never do. Stored as "lemma|POS" strings in the collection config.
+    known never do. Stored as "lemma|POS" strings in the profile's French state
+    file, which does not sync: the collection config syncs on every sync and
+    should stay small.
     """
 
     known: frozenset[Identity] = frozenset()

@@ -485,19 +485,19 @@ def check_candidates(
 
 
 def waiting_words(
+    lexicon: Lexicon,
     known: Knowledge,
     represented: AbstractSet[Identity],
     covered: AbstractSet[Identity],
     check: WordCheck,
+    minimum_level: int = 0,
 ) -> int:
-    """Words checked as new that have no card yet."""
+    """Words checked as new that selection can still offer."""
     return sum(
-        1
-        for identity in check.new
-        if identity not in known.meanings
-        and identity not in represented
-        and identity not in covered
-        and identity[0] not in known.surfaces
+        (e.lemma, e.pos) in check.new
+        for e in vocabulary_candidates(
+            lexicon, known, represented, covered, minimum_level
+        )
     )
 
 

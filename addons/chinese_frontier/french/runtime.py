@@ -188,6 +188,9 @@ class Controller:
 
     # Established share per level for the Charts tab; replaced, never mutated.
     coverage: dict[str, Any] = {}
+    # Words checked as new that selection can still offer; None before a scan.
+    waiting: int | None = None
+    lexicon: Lexicon | None = None
 
     def __init__(self) -> None:
         self.timer = QTimer(mw)
@@ -467,6 +470,7 @@ class Controller:
         reset_day(self.state, current.day)
         self.last_snapshot = current
         self.coverage = coverage(lexicon, current.known) if lexicon else {}
+        self.count_waiting()
         if self.notice:
             self.notice.refresh()
         self.state.setdefault("telemetry", {})["snapshot"] = {
@@ -695,12 +699,7 @@ class Controller:
                 else:
                     self.busy = False
                     self.status = (
-                        CHECK_NEEDED
-                        if not attempted
-                        and not waiting_words(
-                            current.known, current.represented, current.covered, check
-                        )
-                        else "French targets deferred; each retries when its backoff ends."
+                        "French targets deferred; each retries when its backoff ends."
                     )
                     if attempted:
                         mw.progress.single_shot(5000, self.tick)
@@ -1012,8 +1011,25 @@ class Controller:
             self.busy = False
             self.tick()
 
+    def count_waiting(self) -> None:
+        current, lexicon = self.last_snapshot, self.lexicon
+        self.waiting = (
+            waiting_words(
+                lexicon,
+                current.known,
+                current.represented,
+                current.covered,
+                word_check(self.state),
+                int(self.config().get("minimum_vocabulary_level", 0)),
+            )
+            if current is not None and lexicon is not None
+            else None
+        )
+
     def status_text(self) -> str:
         text = self.status
+        if self.waiting == 0:
+            text += "\n" + CHECK_NEEDED
         if mw and mw.col and (recurring := categories.status_line(mw.col)):
             text += "\n" + recurring
         if mw and mw.col and (held := len(mw.col.find_notes(f"tag:{HOLD_TAG}"))):
@@ -1072,10 +1088,13 @@ class Controller:
             }
 
         shown_words: list[tuple[str, str]] = []
+        # Each list gets a new version; a save naming an older one is stale.
+        version = [0]
 
         def words() -> dict[str, dict[str, Any]]:
             current, lexicon = self.last_snapshot, self.lexicon
             check = word_check(self.state)
+            version[0] += 1
             if current is None or lexicon is None:
                 shown_words[:] = []
                 text = "Words to check appear after the first French scan."
@@ -1092,13 +1111,10 @@ class Controller:
                         int(config.get("minimum_vocabulary_level", 0)),
                     )
                 ]
-                waiting = waiting_words(
-                    current.known, current.represented, current.covered, check
-                )
                 text = (
                     "Words to check, most frequent first: tick the ones you already "
                     "know. Saving makes the rest new cards, in this order. "
-                    f"{waiting} checked word(s) are waiting to become cards."
+                    f"{self.waiting or 0} checked word(s) are waiting to become cards."
                 )
             hidden = {"hidden": not shown_words}
             return {
@@ -1115,10 +1131,11 @@ class Controller:
                     **hidden,
                 },
                 "words.save": hidden,
+                "words.version": {"value": str(version[0])},
             }
 
         def save_words(values: dict[str, Any]) -> None:
-            if not shown_words:
+            if not shown_words or values.get("words.version") != str(version[0]):
                 return
             ticked = {
                 (lemma, pos)
@@ -1129,6 +1146,7 @@ class Controller:
             check = word_check(self.state).record(list(shown_words), ticked)
             self.state["word_check"] = check.as_dict()
             self.save()
+            self.count_waiting()
             panel.update(words())
             if not self.busy:
                 self.tick(force=True)
@@ -1188,6 +1206,8 @@ class Controller:
         def refresh() -> None:
             if panel.closed or not mw or not mw.col:
                 return
+            if not shown_words and self.last_snapshot and self.lexicon:
+                panel.update(words())
             panel.update(
                 {
                     "status": {"text": self.status_text()},
@@ -1238,6 +1258,7 @@ class Controller:
                 label="Save word check",
                 **listed["words.save"],
             ),
+            field("input", "words.version", hidden=True, **listed["words.version"]),
             field(
                 "text",
                 "fixes.label",

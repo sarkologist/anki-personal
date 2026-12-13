@@ -774,7 +774,9 @@ def test_hsk_coverage_counts_established_words_per_level(
     add_word(collection, "书 1", suspended=True, deck=hsk)
     add_word(collection, "精心 6", suspended=True, deck=hsk)
     current = snapshot(
-        collection, {"deck_id": 1, "source_deck_ids": [hsk], "vocabulary_deck_ids": [hsk]}, {}
+        collection,
+        {"deck_id": 1, "source_deck_ids": [hsk], "vocabulary_deck_ids": [hsk]},
+        {},
     )
     assert hsk_coverage(current) == {
         "scale": "HSK level",
