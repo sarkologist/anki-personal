@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from html import escape
-from typing import Any, Callable
+from typing import Any, Callable, Container, Hashable, Iterable
 
 WIDTH = 640
 OTHER = "#8c9bb0"
@@ -159,6 +159,54 @@ def hbars(rows: list[tuple[str, int]], color: str) -> str:
             f'<text x="{label + w + 4:.1f}" y="{y + 13}">{count}</text>',
         ]
     return svg(len(rows) * row + 4, parts)
+
+
+def level_rows(
+    levels: Iterable[tuple[Hashable, int]],
+    known: Container[Hashable],
+    name: Callable[[int], str],
+) -> list[list[Any]]:
+    """[label, established, total] per level that has words, lowest first."""
+    counts: dict[int, list[int]] = {}
+    for item, level in levels:
+        row = counts.setdefault(level, [0, 0])
+        row[0] += item in known
+        row[1] += 1
+    return [[name(level), *counts[level]] for level in sorted(counts)]
+
+
+def shares(rows: list[list[Any]], color: str) -> str:
+    """Bars on a fixed 0-100% scale, labelled with their counts."""
+    label, row = 90, 22
+    span = WIDTH - label - 150
+    parts = []
+    for i, (name, known, total) in enumerate(rows):
+        y = i * row + 2
+        share = known / total if total else 0
+        text = f"{known} / {total} ({share:.0%})"
+        parts += [
+            f'<text x="0" y="{y + 13}">{escape(str(name))}</text>',
+            f'<rect x="{label}" y="{y + 2}" width="{span}" height="14" fill="{OTHER}" fill-opacity="0.25"></rect>',
+            f'<rect x="{label}" y="{y + 2}" width="{share * span:.1f}" height="14" fill="{color}">'
+            f"<title>{escape(str(name))}: {escape(text)}</title></rect>",
+            f'<text x="{label + span + 6}" y="{y + 13}">{escape(text)}</text>',
+        ]
+    return svg(len(rows) * row + 4, parts)
+
+
+def coverage_chart(state: dict[str, Any]) -> str:
+    coverage = state.get("coverage") or {}
+    scale = str(coverage.get("scale", "level"))
+    caption = f"Share of the words labelled with each {scale} that you have established: a live card rated Good on enough separate days. Words you know without a card count as unknown. Updated each scan."
+    body = ""
+    if levels := coverage.get("levels"):
+        body += shares(levels, "#5b8fd9")
+    if frequency := coverage.get("frequency"):
+        body += (
+            '<p class="caption">The most frequent content words (subtitle frequency):</p>'
+            + shares(frequency, "#d0a24a")
+        )
+    return section(f"Established words by {scale}", caption, body or EMPTY)
 
 
 def svg(height: float, parts: list[str]) -> str:
@@ -373,6 +421,7 @@ svg text.mark {{ fill: {FAILED}; font-size: 12px; }}
 """
     body = "".join(
         [
+            coverage_chart(state),
             yield_chart(store, state),
             losses_chart(store, state),
             batches_chart(store),

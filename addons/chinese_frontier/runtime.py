@@ -44,6 +44,7 @@ from .collection import (
     repair_count,
     request_fix,
     restore_original,
+    hsk_coverage,
     snapshot,
     upgrade_presentation,
 )
@@ -83,6 +84,9 @@ class Controller:
     notice: AttentionNotice | None = None
     settings_panel: Panel | None = None
 
+    # Established share per level for the Charts tab; replaced, never mutated.
+    coverage: dict[str, Any] = {}
+
     def __init__(self) -> None:
         self.epoch = 0
         self.stop = Event()
@@ -115,7 +119,8 @@ class Controller:
                     "cycle_batches",
                     "cycle_limit",
                 )
-            },
+            }
+            | {"coverage": self.coverage},
             "status": self.status,
             "feedback": categories.overview_text(mw.col) if mw and mw.col else "",
             "busy": self.busy,
@@ -203,6 +208,7 @@ class Controller:
         self.wake_timer.stop()
         self.busy = False
         self.last_snapshot = None
+        self.coverage = {}
         self.path = None
         if self.notice:
             self.notice.reset()
@@ -289,6 +295,7 @@ class Controller:
             return
         assert mw
         self.last_snapshot = current
+        self.coverage = hsk_coverage(current)
         if self.notice:
             self.notice.refresh()
         self.state.reset_day(current.day)

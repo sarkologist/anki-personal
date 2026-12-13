@@ -1642,21 +1642,131 @@ def test_selection_skips_covered_lemma_even_when_morphology_is_unresolved(tmp_pa
     assert [t.lemma for t in selected] == ["enjeu"]
 
 
-def test_selection_calibrates_to_upper_range_of_reviewed_content_words(tmp_path):
-    from threading import Event
-
-    from chinese_frontier.french.generation import choose_targets
+def b2_inventory():
     from chinese_frontier.french.lexicon import Entry
 
+    # Thirty established B2 words: the old automatic floor would be B2.
     entries = [Entry(f"known{i}", "NOM", 4, 10) for i in range(30)]
-    entries += [Entry("papa", "NOM", 1, 100), Entry("enjeu", "NOM", 4, 10)]
-    lex = Lexicon([], entries)
+    known = Knowledge(meanings={(f"known{i}", "NOM") for i in range(30)})
+    return entries, known
+
+
+def senses(lex):
     lex.definitions = lambda entry, folder: [
         {"sense": entry.lemma, "definition": "sense"}
     ]
-    known = Knowledge(meanings={(f"known{i}", "NOM") for i in range(30)})
-    selected = choose_targets(lex, known, set(), set(), tmp_path, 1, set(), Event())
+    return lex
+
+
+def test_vocabulary_targets_are_the_most_frequent_words_checked_as_new(tmp_path):
+    from threading import Event
+
+    from chinese_frontier.french.core import WordCheck
+    from chinese_frontier.french.generation import choose_targets
+    from chinese_frontier.french.lexicon import Entry
+
+    entries, known = b2_inventory()
+    entries += [Entry("enjeu", "NOM", 4, 10), Entry("argent", "NOM", 1, 400)]
+    lex = senses(Lexicon([], entries))
+    check = WordCheck(new=frozenset({("enjeu", "NOM"), ("argent", "NOM")}))
+    selected = choose_targets(
+        lex, known, set(), set(), tmp_path, 1, set(), Event(), check=check
+    )
+    assert [t.lemma for t in selected] == ["argent"]
+
+
+def test_words_checked_as_known_are_never_targets(tmp_path):
+    from threading import Event
+
+    from chinese_frontier.french.core import WordCheck
+    from chinese_frontier.french.generation import choose_targets
+    from chinese_frontier.french.lexicon import Entry
+
+    lex = senses(
+        Lexicon([], [Entry("oui", "ADV", 1, 3000), Entry("enjeu", "NOM", 4, 10)])
+    )
+    check = WordCheck(
+        known=frozenset({("oui", "ADV")}), new=frozenset({("enjeu", "NOM")})
+    )
+    selected = choose_targets(
+        lex, Knowledge(), set(), set(), tmp_path, 2, set(), Event(), check=check
+    )
     assert [t.lemma for t in selected] == ["enjeu"]
+
+
+def test_unchecked_words_wait_for_the_word_check(tmp_path):
+    from threading import Event
+
+    from chinese_frontier.french.core import WordCheck
+    from chinese_frontier.french.generation import choose_targets
+    from chinese_frontier.french.lexicon import Entry
+
+    lex = senses(Lexicon([], [Entry("argent", "NOM", 1, 400)]))
+    assert not choose_targets(
+        lex, Knowledge(), set(), set(), tmp_path, 1, set(), Event(), check=WordCheck()
+    )
+
+
+def test_word_check_lists_unchecked_untested_words_by_frequency():
+    from chinese_frontier.french.core import WordCheck
+    from chinese_frontier.french.generation import check_candidates
+    from chinese_frontier.french.lexicon import Entry
+
+    entries, known = b2_inventory()
+    entries += [
+        Entry("le", "ART", 1, 9000),
+        Entry("oui", "ADV", 1, 3000),
+        Entry("homme", "NOM", 1, 1200),
+        Entry("argent", "NOM", 1, 400),
+        Entry("tuer", "VER", 2, 900),
+        Entry("enjeu", "NOM", 4, 10),
+    ]
+    lex = Lexicon([], entries)
+    check = WordCheck(known=frozenset({("oui", "ADV")}))
+    shown = check_candidates(lex, known, {("tuer", "VER")}, set(), check, 2)
+    assert [(e.lemma, e.pos) for e in shown] == [("homme", "NOM"), ("argent", "NOM")]
+
+
+def test_word_check_records_ticked_words_as_known_and_the_rest_as_new():
+    from chinese_frontier.french.core import WordCheck
+
+    check = WordCheck(known=frozenset({("oui", "ADV")}))
+    check = check.record([("homme", "NOM"), ("argent", "NOM")], {("homme", "NOM")})
+    assert check.known == {("oui", "ADV"), ("homme", "NOM")}
+    assert check.new == {("argent", "NOM")}
+    assert WordCheck.read(check.as_dict()) == check
+
+
+def test_targets_once_omitted_as_too_easy_are_offered_again():
+    from chinese_frontier.french.runtime import drop_difficulty_deferrals
+
+    state = {
+        "deferred": {
+            "easy": {"reason": "Target does not match demonstrated difficulty"},
+            "failed": {"reason": "No valid proposal"},
+        }
+    }
+    drop_difficulty_deferrals(state)
+    assert list(state["deferred"]) == ["failed"]
+
+
+def test_coverage_counts_established_content_words_by_level_and_frequency():
+    from chinese_frontier.french.generation import coverage
+    from chinese_frontier.french.lexicon import Entry
+
+    entries = [
+        Entry("le", "ART", 1, 9000),
+        Entry("homme", "NOM", 1, 1200),
+        Entry("argent", "NOM", 1, 400),
+        Entry("enjeu", "NOM", 4, 10),
+    ]
+    known = Knowledge(meanings={("homme", "NOM"), ("enjeu", "NOM")})
+    result = coverage(Lexicon([], entries), known, bands=(2,))
+    assert result == {
+        "scale": "CEFR level",
+        "levels": [["A1", 1, 2], ["B2", 1, 1]],
+        "frequency": [["Top 2", 1, 2]],
+    }
 
 
 def test_covered_conjugation_is_not_reintroduced(tmp_path):
@@ -1689,23 +1799,6 @@ def test_intermediate_selection_does_not_fall_back_to_elementary_conjugations(tm
         lex, known, set(), set(), tmp_path, 1, set(), Event(), minimum_level=4
     )
     assert [t.form_key for t in selected] == ["devrait|devoir|VER|cnd:pre:3:s"]
-
-
-def test_calibrated_selection_skips_very_common_words_in_high_source_levels(tmp_path):
-    from threading import Event
-
-    from chinese_frontier.french.generation import choose_targets
-    from chinese_frontier.french.lexicon import Entry
-
-    entries = [Entry(f"known{i}", "NOM", 4, 20) for i in range(30)]
-    entries += [Entry("parent", "NOM", 4, 100), Entry("contrainte", "NOM", 4, 15)]
-    lex = Lexicon([], entries)
-    lex.definitions = lambda entry, folder: [
-        {"sense": entry.lemma, "definition": "sense"}
-    ]
-    known = Knowledge(meanings={(f"known{i}", "NOM") for i in range(30)})
-    selected = choose_targets(lex, known, set(), set(), tmp_path, 1, set(), Event())
-    assert [t.lemma for t in selected] == ["contrainte"]
 
 
 def test_selection_uses_current_sense_instead_of_obsolete_first_result(tmp_path):
@@ -1758,7 +1851,6 @@ def test_target_ranker_uses_reviewed_examples_and_can_choose_fewer_targets():
 
         def request(self, prompt, schema):
             assert "Le juge demande une preuve." in prompt
-            assert "longer example sentence" in prompt
             return {"selected": [{"key": t.key, "reason": "Useful new meaning."}]}
 
     assert rank_targets([t], 4, known, lex, {}, Event(), Client()) == [t]
@@ -4242,6 +4334,81 @@ def test_french_settings_panel_saves_the_deck_and_generator(collection, french_p
     ]
     assert collection.get_config(SETTINGS) == {"enabled": False, "deck_id": french}
     assert page.closed and p.ticks == [True]
+
+
+def word_check_panel(p):
+    from types import SimpleNamespace
+
+    from chinese_frontier.french.lexicon import Entry
+
+    entries = [Entry(f"mot{i}", "NOM", 1, 1000 - i) for i in range(60)]
+    p.controller.lexicon = Lexicon([], entries)
+    p.controller.last_snapshot = SimpleNamespace(
+        known=Knowledge(), represented=set(), covered=set()
+    )
+    p.controller.settings_dialog()
+    return p.host.page()
+
+
+def test_word_check_save_records_the_shown_list_and_moves_on(collection, french_panels):
+    p = french_panels
+    page = word_check_panel(p)
+    shown = [item["value"] for item in page["words"]["items"]]
+    assert shown[:2] == ["mot0|NOM", "mot1|NOM"] and len(shown) == 50
+    page.act("words.save", words=["mot0|NOM"])
+    check = p.controller.state["word_check"]
+    assert check["known"] == ["mot0|NOM"] and len(check["new"]) == 49
+    assert page["words"]["items"][0]["value"] == "mot50|NOM"
+    assert p.ticks == [True]
+
+
+def test_a_repeated_word_check_save_does_not_mark_unseen_words_new(
+    collection, french_panels
+):
+    p = french_panels
+    page = word_check_panel(p)
+    stale = page.values()
+    page.act("words.save")
+    before = p.controller.state["word_check"]
+    page.post({"type": "action", "name": "words.save", "values": stale})
+    assert p.controller.state["word_check"] == before
+
+
+def test_status_asks_for_the_word_check_when_no_checked_word_waits(
+    collection, french_panels
+):
+    from chinese_frontier.french.runtime import CHECK_NEEDED
+
+    p = french_panels
+    word_check_panel(p)
+    p.controller.count_waiting()
+    assert CHECK_NEEDED in p.controller.status_text()
+    p.controller.state["word_check"] = {"new": ["mot3|NOM"]}
+    p.controller.count_waiting()
+    assert CHECK_NEEDED not in p.controller.status_text()
+
+
+def test_waiting_words_counts_only_words_selection_can_still_use():
+    from chinese_frontier.french.core import WordCheck
+    from chinese_frontier.french.generation import waiting_words
+    from chinese_frontier.french.lexicon import Entry
+
+    lex = Lexicon(
+        [],
+        [
+            Entry("argent", "NOM", 1, 400),
+            Entry("enjeu", "NOM", 4, 10),
+            Entry("tuer", "VER", 2, 900),
+        ],
+    )
+    check = WordCheck(
+        new=frozenset(
+            {("argent", "NOM"), ("enjeu", "NOM"), ("tuer", "VER"), ("absent", "NOM")}
+        )
+    )
+    known = Knowledge(meanings={("tuer", "VER")})
+    assert waiting_words(lex, known, set(), set(), check) == 2
+    assert waiting_words(lex, known, set(), set(), check, minimum_level=3) == 1
 
 
 def test_french_reviewer_menu_offers_fix_and_restore(collection, monkeypatch):

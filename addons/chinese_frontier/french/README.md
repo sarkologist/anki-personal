@@ -36,29 +36,34 @@ needed. No dictionary or corpus data is bundled in the add-on.
   fallback senses when DBnary is unreachable, under the same Wiktionary
   terms. A source that fails is skipped for 30 minutes.
 
-These resources identify targets, not familiar vocabulary. Target difficulty is
-calibrated to the 90th percentile of established content-word levels once at least
-30 such words are available, capped at B2 to resist rare advanced outliers. This
-is a vocabulary selection heuristic, not a CEFR proficiency assessment. Within
-that range, intermediate inventories select in the less frequent quarter of their
-reviewed content vocabulary, because source levels can also contain very common
-words. Candidate frequency then ranks words within that band. Explicitly obsolete
-dictionary senses are skipped. For intermediate inventories, the subscription model
-then selects suitable targets from a verified candidate pool using actual reviewed
-examples. It can omit elementary words, obvious cognates and unsuitable topics;
-selection cannot add targets outside the pool. A short selection defers omitted
-targets so subsequent batches can explore farther. Smaller inventories start
-at A1. `minimum_vocabulary_level` can override the automatic floor (1=A1 through
-6=C2; 0=automatic). Intermediate inventories reserve conjugation work for new
-conditional/subjunctive forms instead of elementary indicative drills. Smaller
-inventories normally reserve one place for a frequent missing conjugation of an
-established verb; calibrated selection can favor vocabulary instead. Deferred targets yield
-to other targets. The model selection receives up to four senses of each new lemma and
-picks at most one, preferring the current, common sense; without it the first
-dictionary sense is tried. Legacy
-knowledge does not claim exhaustive sense coverage. Already-established headwords
-are skipped conservatively, rather than automatically introducing their other
-senses.
+These resources identify targets, not familiar vocabulary. Vocabulary targets come
+from every source level, most frequent first (Lexique subtitle frequency). Neither
+source levels nor the learner's cards show what the learner already knows, so the
+add-on asks: under "Words to check" in Tools → French Frontier, the next 50 untested
+words are listed in frequency order. Ticked words are known and never become
+targets; the rest are new. Only words checked as new become vocabulary targets, so
+vocabulary waits, and the status says so, until the learner checks more words. The
+check is saved in the profile's add-on state, not the collection, and does not sync.
+Checked-known words are not context evidence. `minimum_vocabulary_level` (1=A1
+through 6=C2; 0=none) excludes lower source levels from both.
+
+Explicitly obsolete dictionary senses are skipped. For intermediate inventories,
+the subscription model then selects targets from that pool using actual reviewed
+examples. It chooses among up to four senses of each lemma, picks at most one
+(preferring the current, common sense), and can skip a lemma whose common sense
+cannot be written from established vocabulary; it never omits a word for being
+basic. Selection cannot add targets outside the pool. A short selection defers
+omitted targets so subsequent batches can explore farther; without the model, the
+first dictionary sense is tried.
+
+Conjugation targets still follow the demonstrated level: once the 90th percentile
+of established content-word levels reaches B1 (at least 30 such words, capped at
+B2), conjugation work is reserved for new conditional/subjunctive forms instead of
+elementary indicative drills. Smaller inventories normally reserve one place for a
+frequent missing conjugation of an established verb. Deferred targets yield to
+other targets. Legacy knowledge does not claim exhaustive sense coverage.
+Already-established headwords are skipped conservatively, rather than automatically
+introducing their other senses.
 
 ## Evidence
 

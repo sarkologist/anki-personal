@@ -65,9 +65,10 @@ The allowance adapts to remaining native slots and observed approval yield.
 Chinese uses the same adaptive refill policy with its own persisted counters.
 No retry changes quality requirements.
 
-- French `minimum_vocabulary_level`: 0 estimates target difficulty from reviewed
-  content words; 1–6 explicitly select an A1–C2 vocabulary floor. Already covered
-  targets remain excluded, and context evidence/quality checks are unchanged.
+- French `minimum_vocabulary_level`: 0 offers words from every source level, most
+  frequent first, for the learner's word check; 1–6 exclude source levels below
+  A1–C2 from it. Conjugations follow the level estimated from reviewed content
+  words either way. Context evidence and quality checks are unchanged.
 
 English settings live in the `english` object. `provider`, `claude_model`,
 `claude_effort`, `codex_model`, CLI paths and `timeout_seconds` override the

@@ -73,14 +73,17 @@ from .collection import (
     restore_original,
     snapshot,
 )
-from .core import POLICY, Target
+from .core import POLICY, Target, WordCheck
 from .generation import (
     Draft,
+    check_candidates,
     choose_targets,
+    coverage,
     generate,
     merge_drafts,
     rank_targets,
     vocabulary_floor,
+    waiting_words,
 )
 from .lexicon import Lexicon, atomic_json
 
@@ -106,6 +109,39 @@ def defer_target(
         "attempts": attempts,
         "retry_after": now + min(7 * 86400, 1800 * 2 ** min(attempts, 9)),
     }
+
+
+PASSED_OVER = "The target ranker passed over this word"
+CHECK_NEEDED = (
+    "No French words are waiting to become cards: tick the words you already know "
+    "under \"Words to check\" in Tools → French Frontier."
+)
+CHECK_SIZE = 50
+POS_NAMES = {
+    "NOM": "noun",
+    "VER": "verb",
+    "ADJ": "adjective",
+    "ADV": "adverb",
+    "PRE": "preposition",
+    "CON": "conjunction",
+    "ONO": "interjection",
+}
+
+
+def word_check(state: dict[str, Any]) -> WordCheck:
+    return WordCheck.read(state.get("word_check", {}))
+
+
+def drop_difficulty_deferrals(state: dict[str, Any]) -> None:
+    """Targets the ranker once omitted as too easy wait for nothing now: the
+    learner's word check decides what is too easy."""
+    deferred = state.get("deferred", {})
+    for key in [
+        k
+        for k, item in deferred.items()
+        if item.get("reason") == "Target does not match demonstrated difficulty"
+    ]:
+        del deferred[key]
 
 
 def defer_timed_out(
@@ -150,6 +186,12 @@ class Controller:
     last_snapshot: Snapshot | None = None
     settings_panel: panels.Panel | None = None
 
+    # Established share per level for the Charts tab; replaced, never mutated.
+    coverage: dict[str, Any] = {}
+    # Words checked as new that selection can still offer; None before a scan.
+    waiting: int | None = None
+    lexicon: Lexicon | None = None
+
     def __init__(self) -> None:
         self.timer = QTimer(mw)
         qconnect(self.timer.timeout, self.tick)
@@ -183,7 +225,8 @@ class Controller:
                     "cycle_batches",
                     "cycle_limit",
                 )
-            },
+            }
+            | {"coverage": self.coverage},
             "status": self.status,
             "feedback": categories.overview_text(mw.col) if mw and mw.col else "",
             "busy": self.busy,
@@ -228,6 +271,7 @@ class Controller:
         self.tables_refreshed = False
         self.path = None
         self.last_snapshot = None
+        self.coverage = {}
         if self.notice:
             self.notice.reset()
 
@@ -253,6 +297,7 @@ class Controller:
             if self.state.get("policy") not in (None, POLICY):
                 self.state["drafts"] = []
             self.state["policy"] = POLICY
+            drop_difficulty_deferrals(self.state)
         except (ValueError, OSError) as exc:
             self.status = "Could not read French state: " + str(exc)
             tooltip(self.status)
@@ -424,6 +469,8 @@ class Controller:
             return
         reset_day(self.state, current.day)
         self.last_snapshot = current
+        self.coverage = coverage(lexicon, current.known) if lexicon else {}
+        self.count_waiting()
         if self.notice:
             self.notice.refresh()
         self.state.setdefault("telemetry", {})["snapshot"] = {
@@ -494,6 +541,7 @@ class Controller:
 
         retained_drafts = drafts
         retained_keys = {d.target.key for d in retained_drafts}
+        check = word_check(self.state)
 
         def with_repairs(generated_drafts: list[Draft]) -> list[Draft]:
             return [
@@ -558,7 +606,7 @@ class Controller:
                 if len(selected) < size:
                     selected_keys = {t.key for t in selected}
                     ranking_deferred.update(
-                        (t.key, "Target does not match demonstrated difficulty")
+                        (t.key, PASSED_OVER)
                         for t in pool
                         if t.key not in selected_keys
                     )
@@ -581,6 +629,7 @@ class Controller:
                     covered=current.covered,
                     covered_forms=current.covered_forms,
                     minimum_level=int(config.get("minimum_vocabulary_level", 0)),
+                    check=check,
                     ranker=select
                     if vocabulary_floor(
                         lexicon,
@@ -962,8 +1011,25 @@ class Controller:
             self.busy = False
             self.tick()
 
+    def count_waiting(self) -> None:
+        current, lexicon = self.last_snapshot, self.lexicon
+        self.waiting = (
+            waiting_words(
+                lexicon,
+                current.known,
+                current.represented,
+                current.covered,
+                word_check(self.state),
+                int(self.config().get("minimum_vocabulary_level", 0)),
+            )
+            if current is not None and lexicon is not None
+            else None
+        )
+
     def status_text(self) -> str:
         text = self.status
+        if self.waiting == 0:
+            text += "\n" + CHECK_NEEDED
         if mw and mw.col and (recurring := categories.status_line(mw.col)):
             text += "\n" + recurring
         if mw and mw.col and (held := len(mw.col.find_notes(f"tag:{HOLD_TAG}"))):
@@ -1021,6 +1087,70 @@ class Controller:
                 "fixes.cancel": hidden,
             }
 
+        shown_words: list[tuple[str, str]] = []
+        # Each list gets a new version; a save naming an older one is stale.
+        version = [0]
+
+        def words() -> dict[str, dict[str, Any]]:
+            current, lexicon = self.last_snapshot, self.lexicon
+            check = word_check(self.state)
+            version[0] += 1
+            if current is None or lexicon is None:
+                shown_words[:] = []
+                text = "Words to check appear after the first French scan."
+            else:
+                shown_words[:] = [
+                    (e.lemma, e.pos)
+                    for e in check_candidates(
+                        lexicon,
+                        current.known,
+                        current.represented,
+                        current.covered,
+                        check,
+                        CHECK_SIZE,
+                        int(config.get("minimum_vocabulary_level", 0)),
+                    )
+                ]
+                text = (
+                    "Words to check, most frequent first: tick the ones you already "
+                    "know. Saving makes the rest new cards, in this order. "
+                    f"{self.waiting or 0} checked word(s) are waiting to become cards."
+                )
+            hidden = {"hidden": not shown_words}
+            return {
+                "words.label": {"text": text},
+                "words": {
+                    "items": [
+                        {
+                            "value": f"{lemma}|{pos}",
+                            "label": f"{lemma} ({POS_NAMES.get(pos, pos.lower())})",
+                        }
+                        for lemma, pos in shown_words
+                    ],
+                    "value": [],
+                    **hidden,
+                },
+                "words.save": hidden,
+                "words.version": {"value": str(version[0])},
+            }
+
+        def save_words(values: dict[str, Any]) -> None:
+            if not shown_words or values.get("words.version") != str(version[0]):
+                return
+            ticked = {
+                (lemma, pos)
+                for value in values.get("words", [])
+                if isinstance(value, str) and value.count("|") == 1
+                for lemma, pos in [value.split("|")]
+            }
+            check = word_check(self.state).record(list(shown_words), ticked)
+            self.state["word_check"] = check.as_dict()
+            self.save()
+            self.count_waiting()
+            panel.update(words())
+            if not self.busy:
+                self.tick(force=True)
+
         def save(values: dict[str, Any]) -> None:
             deck_id = values.get("deck")
             if not isinstance(deck_id, int) or deck_id not in ids:
@@ -1065,6 +1195,8 @@ class Controller:
                 ).run_in_background(initiator=self)
             elif name == "check":
                 self.tick(force=True)
+            elif name == "words.save":
+                save_words(values)
             elif name == "save":
                 save(values)
             elif name == "close":
@@ -1074,6 +1206,8 @@ class Controller:
         def refresh() -> None:
             if panel.closed or not mw or not mw.col:
                 return
+            if not shown_words and self.last_snapshot and self.lexicon:
+                panel.update(words())
             panel.update(
                 {
                     "status": {"text": self.status_text()},
@@ -1091,6 +1225,7 @@ class Controller:
             "French Frontier", message, width=850, height=650, on_closed=closed
         )
         shown = fixes()
+        listed = words()
         panel.render(
             field(
                 "checkbox",
@@ -1115,6 +1250,15 @@ class Controller:
                 value=str(config.get(f"{provider}_model", "")),
             ),
             field("text", "status", text=self.status_text()),
+            field("text", "words.label", **listed["words.label"]),
+            field("checklist", "words", height=180, **listed["words"]),
+            field(
+                "button",
+                "words.save",
+                label="Save word check",
+                **listed["words.save"],
+            ),
+            field("input", "words.version", hidden=True, **listed["words.version"]),
             field(
                 "text",
                 "fixes.label",
