@@ -202,6 +202,53 @@ LEARNER_FIELDS = (
 )
 
 
+Identity = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class WordCheck:
+    """The learner's own answer to "do you already know this word?".
+
+    Cards cover only part of what a learner knows, so the add-on does not guess:
+    only words checked as new become vocabulary targets, and words checked as
+    known never do. Stored as "lemma|POS" strings in the collection config.
+    """
+
+    known: frozenset[Identity] = frozenset()
+    new: frozenset[Identity] = frozenset()
+
+    @classmethod
+    def read(cls, data: Any) -> WordCheck:
+        def identities(name: str) -> frozenset[Identity]:
+            values = data.get(name, []) if isinstance(data, dict) else []
+            return frozenset(
+                (lemma, pos)
+                for value in values
+                if isinstance(value, str) and value.count("|") == 1
+                for lemma, pos in [value.split("|")]
+                if lemma and pos
+            )
+
+        return cls(identities("known"), identities("new"))
+
+    def as_dict(self) -> dict[str, list[str]]:
+        return {
+            "known": sorted(f"{lemma}|{pos}" for lemma, pos in self.known),
+            "new": sorted(f"{lemma}|{pos}" for lemma, pos in self.new),
+        }
+
+    def checked(self, identity: Identity) -> bool:
+        return identity in self.known or identity in self.new
+
+    def record(self, shown: list[Identity], ticked: set[Identity]) -> WordCheck:
+        """Ticked words are known; the other shown words are new."""
+        known = {i for i in shown if i in ticked}
+        new = set(shown) - known
+        return WordCheck(
+            frozenset((self.known - new) | known), frozenset((self.new - known) | new)
+        )
+
+
 @dataclass(frozen=True)
 class Target:
     lemma: str
