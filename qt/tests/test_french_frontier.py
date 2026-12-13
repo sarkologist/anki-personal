@@ -4350,9 +4350,7 @@ def word_check_panel(p):
     return p.host.page()
 
 
-def test_word_check_save_records_the_shown_list_and_moves_on(
-    collection, french_panels
-):
+def test_word_check_save_records_the_shown_list_and_moves_on(collection, french_panels):
     p = french_panels
     page = word_check_panel(p)
     shown = [item["value"] for item in page["words"]["items"]]
@@ -4397,10 +4395,16 @@ def test_waiting_words_counts_only_words_selection_can_still_use():
 
     lex = Lexicon(
         [],
-        [Entry("argent", "NOM", 1, 400), Entry("enjeu", "NOM", 4, 10), Entry("tuer", "VER", 2, 900)],
+        [
+            Entry("argent", "NOM", 1, 400),
+            Entry("enjeu", "NOM", 4, 10),
+            Entry("tuer", "VER", 2, 900),
+        ],
     )
     check = WordCheck(
-        new=frozenset({("argent", "NOM"), ("enjeu", "NOM"), ("tuer", "VER"), ("absent", "NOM")})
+        new=frozenset(
+            {("argent", "NOM"), ("enjeu", "NOM"), ("tuer", "VER"), ("absent", "NOM")}
+        )
     )
     known = Knowledge(meanings={("tuer", "VER")})
     assert waiting_words(lex, known, set(), set(), check) == 2
