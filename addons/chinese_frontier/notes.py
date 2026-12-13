@@ -247,6 +247,10 @@ def _cloze_card_words(
     )
 
 
+# "精心 6": a Quizlet-style front with its explicit HSK level.
+HSK_MARKER = re.compile(r"([\u3400-\u9fff]+)\s+([1-6])")
+
+
 def _basic_words(
     fields: dict[str, str],
     model: dict[str, Any],
@@ -261,7 +265,7 @@ def _basic_words(
     # Restrict stripping to HSK-labelled decks/models, not arbitrary text.
     hsk_context = deck_name + " " + model["name"]
     if re.search(r"HSK\s*[1-6]", hsk_context, re.IGNORECASE):
-        if marker := re.fullmatch(r"([\u3400-\u9fff]+)\s+([1-6])", word):
+        if marker := HSK_MARKER.fullmatch(word):
             word, hsk_level = marker[1], int(marker[2])
         elif level := re.search(r"HSK\s*([1-6])", model["name"], re.IGNORECASE):
             hsk_level = int(level[1])

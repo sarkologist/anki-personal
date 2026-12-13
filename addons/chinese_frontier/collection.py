@@ -103,6 +103,7 @@ from .notes import (  # noqa: F401
     SETTINGS_KEY,
     TRANSLATED_FRONT,
     _ancestors,
+    HSK_MARKER,
     _basic_words,
     _cloze_card_words,
     _descendants,
@@ -438,9 +439,13 @@ def _scan(
             words, hsk_level = _basic_words(
                 fields, model, ordinal, decks[home]["name"], front_field
             )
-            if hsk_level:
+            # Only explicit labels: a level from the note type's name also
+            # covers the lower-level words such imports include.
+            if hsk_level and HSK_MARKER.fullmatch(
+                plain_text(fields.get(front_field, ""))
+            ):
                 for word in words:
-                    hsk_levels.setdefault(word, hsk_level)
+                    hsk_levels[word] = min(hsk_levels.get(word, hsk_level), hsk_level)
         if reps > 0:
             familiar.update(words)
         meaning = plain_text(fields.get("Meaning", fields.get(back_field, "")))

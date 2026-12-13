@@ -197,7 +197,7 @@ def shares(rows: list[list[Any]], color: str) -> str:
 def coverage_chart(state: dict[str, Any]) -> str:
     coverage = state.get("coverage") or {}
     scale = str(coverage.get("scale", "level"))
-    caption = f"Share of each {scale}'s words you have established: a live card rated Good on enough separate days. Words you know without a card count as unknown. Updated each scan."
+    caption = f"Share of the words labelled with each {scale} that you have established: a live card rated Good on enough separate days. Words you know without a card count as unknown. Updated each scan."
     body = ""
     if levels := coverage.get("levels"):
         body += shares(levels, "#5b8fd9")

@@ -782,6 +782,25 @@ def test_hsk_coverage_counts_established_words_per_level(
     }
 
 
+def test_hsk_coverage_uses_explicit_labels_at_their_lowest_level(
+    collection: Collection,
+) -> None:
+    from chinese_frontier.collection import hsk_coverage
+
+    hsk = collection.decks.id("HSK6 - 2000")
+    # An HSK5 note type also holds lower-level words without a label.
+    model = collection.models.copy(collection.models.by_name("Basic"))
+    model["name"] = "HSK5 words"
+    collection.models.update_dict(model)
+    note = collection.new_note(model)
+    note["Front"], note["Back"] = "书", "book"
+    collection.add_note(note, hsk)
+    add_word(collection, "学生 6", suspended=True, deck=hsk)
+    add_word(collection, "学生 1", suspended=True, deck=hsk)
+    current = snapshot(collection, {"deck_id": 1, "source_deck_ids": [hsk]}, {})
+    assert hsk_coverage(current)["levels"] == [["HSK 1", 0, 1]]
+
+
 def test_hsk_like_numbers_in_other_fronts_are_not_stripped(
     collection: Collection,
 ) -> None:
