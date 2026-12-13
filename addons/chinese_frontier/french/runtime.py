@@ -78,6 +78,7 @@ from .generation import (
     Draft,
     check_candidates,
     choose_targets,
+    coverage,
     generate,
     merge_drafts,
     rank_targets,
@@ -185,6 +186,9 @@ class Controller:
     last_snapshot: Snapshot | None = None
     settings_panel: panels.Panel | None = None
 
+    # Established share per level for the Charts tab; replaced, never mutated.
+    coverage: dict[str, Any] = {}
+
     def __init__(self) -> None:
         self.timer = QTimer(mw)
         qconnect(self.timer.timeout, self.tick)
@@ -218,7 +222,8 @@ class Controller:
                     "cycle_batches",
                     "cycle_limit",
                 )
-            },
+            }
+            | {"coverage": self.coverage},
             "status": self.status,
             "feedback": categories.overview_text(mw.col) if mw and mw.col else "",
             "busy": self.busy,
@@ -263,6 +268,7 @@ class Controller:
         self.tables_refreshed = False
         self.path = None
         self.last_snapshot = None
+        self.coverage = {}
         if self.notice:
             self.notice.reset()
 
@@ -460,6 +466,7 @@ class Controller:
             return
         reset_day(self.state, current.day)
         self.last_snapshot = current
+        self.coverage = coverage(lexicon, current.known) if lexicon else {}
         if self.notice:
             self.notice.refresh()
         self.state.setdefault("telemetry", {})["snapshot"] = {

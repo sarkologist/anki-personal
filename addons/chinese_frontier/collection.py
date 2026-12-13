@@ -14,6 +14,7 @@ from anki.decks import DeckId
 from anki.notes import NoteId
 
 from . import categories
+from .charts import level_rows
 from .attention import EDIT, REJECTED, REJECTIONS, STALLED, STUCK, Attention
 from .core import (
     CLOZE,
@@ -147,6 +148,8 @@ class Snapshot:
     taken_at: float = 0.0
     # Words with a reviewed card, established or not: the learner could answer them.
     familiar: set[str] = field(default_factory=set)
+    # HSK level of each labelled word in scope, whatever its card state.
+    hsk_levels: dict[str, int] = field(default_factory=dict)
 
     def slots(self, deck_id: int) -> int:
         return self.budget_slots(self.budgets.get(deck_id, []))
@@ -300,6 +303,7 @@ def _scan(
     )
     covered_words: set[str] = set()
     familiar: set[str] = set()
+    hsk_levels: dict[str, int] = {}
     audit_notes: dict[str, tuple[int, dict[str, str], list[str]]] = {}
     character_evidence: dict[int, list[tuple[int, bool]]] = {}
     character_words: dict[int, tuple[str, str]] = {}
@@ -434,6 +438,9 @@ def _scan(
             words, hsk_level = _basic_words(
                 fields, model, ordinal, decks[home]["name"], front_field
             )
+            if hsk_level:
+                for word in words:
+                    hsk_levels.setdefault(word, hsk_level)
         if reps > 0:
             familiar.update(words)
         meaning = plain_text(fields.get("Meaning", fields.get(back_field, "")))
@@ -526,7 +533,18 @@ def _scan(
         lookahead_days(config),
         fixes,
         familiar=familiar,
+        hsk_levels=hsk_levels,
     )
+
+
+def hsk_coverage(current: Snapshot) -> dict[str, Any]:
+    """Established share of each HSK level, for the Charts tab."""
+    return {
+        "scale": "HSK level",
+        "levels": level_rows(
+            current.hsk_levels.items(), current.known, lambda n: f"HSK {n}"
+        ),
+    }
 
 
 def _card_logs(

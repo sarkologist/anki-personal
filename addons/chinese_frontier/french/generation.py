@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import Event
 from typing import AbstractSet, Any, Callable, Iterable, Iterator
 
+from ..charts import level_rows
 from ..core import ValidationError
 from ..generation import STRING, object_schema
 from ..preparation import context_bundle, pack_lesson
@@ -498,6 +499,32 @@ def waiting_words(
         and identity not in covered
         and identity[0] not in known.surfaces
     )
+
+
+CEFR = ("A1", "A2", "B1", "B2", "C1", "C2")
+
+
+def coverage(
+    lexicon: Lexicon, known: Knowledge, bands: tuple[int, ...] = (1000, 2000, 5000)
+) -> dict[str, Any]:
+    """Established share of content words per CEFR level and frequency band."""
+    content: dict[Identity, Entry] = {}
+    for entry in lexicon.entries:
+        if entry.pos in ("NOM", "ADJ", "ADV", "VER"):
+            content.setdefault((entry.lemma, entry.pos), entry)
+    ranked = sorted(content, key=lambda i: -content[i].frequency)
+    return {
+        "scale": "CEFR level",
+        "levels": level_rows(
+            ((i, e.level) for i, e in content.items() if 1 <= e.level <= 6),
+            known.meanings,
+            lambda n: CEFR[n - 1],
+        ),
+        "frequency": [
+            [f"Top {n}", sum(i in known.meanings for i in ranked[:n]), len(ranked[:n])]
+            for n in bands
+        ],
+    }
 
 
 def rank_targets(

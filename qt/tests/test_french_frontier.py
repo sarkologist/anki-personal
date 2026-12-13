@@ -1750,6 +1750,25 @@ def test_targets_once_omitted_as_too_easy_are_offered_again():
     assert list(state["deferred"]) == ["failed"]
 
 
+def test_coverage_counts_established_content_words_by_level_and_frequency():
+    from chinese_frontier.french.generation import coverage
+    from chinese_frontier.french.lexicon import Entry
+
+    entries = [
+        Entry("le", "ART", 1, 9000),
+        Entry("homme", "NOM", 1, 1200),
+        Entry("argent", "NOM", 1, 400),
+        Entry("enjeu", "NOM", 4, 10),
+    ]
+    known = Knowledge(meanings={("homme", "NOM"), ("enjeu", "NOM")})
+    result = coverage(Lexicon([], entries), known, bands=(2,))
+    assert result == {
+        "scale": "CEFR level",
+        "levels": [["A1", 1, 2], ["B2", 1, 1]],
+        "frequency": [["Top 2", 1, 2]],
+    }
+
+
 def test_covered_conjugation_is_not_reintroduced(tmp_path):
     from threading import Event
 

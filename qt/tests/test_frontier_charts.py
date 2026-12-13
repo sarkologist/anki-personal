@@ -83,7 +83,7 @@ def test_yield_per_day_labels_relative_days_and_rates():
 def test_daily_charts_share_days_even_without_attempts():
     store = sample()
     decision(store, 9, "writer", "empty", "Needs a word.")
-    yields, losses = charts_html(store, {"day": 10}).split("<section>")[1:3]
+    yields, losses = charts_html(store, {"day": 10}).split("<section>")[2:4]
     assert ">-1</text>" in yields and ">-1</text>" in losses
     assert "no attempts</text>" in yields
 
@@ -148,7 +148,7 @@ def test_audit_messages_cover_every_fixed_validate_review_error():
 
 def test_empty_store_renders_no_data_for_every_chart():
     html = charts_html({}, {})
-    assert html.count("no data yet") == html.count("<section>") == 7
+    assert html.count("no data yet") == html.count("<section>") == 8
     assert "<script" not in html.lower() and "http" not in html
 
 
@@ -167,3 +167,17 @@ def test_dark_mode_changes_only_colours():
     assert light != dark
     strip = lambda s: re.sub(r"#[0-9a-f]{6}", "", s)  # noqa: E731
     assert strip(light) == strip(dark)
+
+
+def test_coverage_chart_shows_established_share_of_each_level():
+    state = {
+        "coverage": {
+            "scale": "CEFR level",
+            "levels": [["A1", 447, 1361], ["B2", 112, 4891]],
+            "frequency": [["Top 1000", 404, 1000]],
+        }
+    }
+    coverage = charts_html({}, state).split("<section>")[1]
+    assert "Established words by CEFR level" in coverage
+    assert "A1" in coverage and "447 / 1361 (33%)" in coverage
+    assert "Top 1000" in coverage and "404 / 1000 (40%)" in coverage

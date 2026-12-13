@@ -764,6 +764,24 @@ def test_hsk_level_orders_targets_before_old_due_position(
     assert [source.word for source in current.sources] == ["书", "精心", "翻"]
 
 
+def test_hsk_coverage_counts_established_words_per_level(
+    collection: Collection,
+) -> None:
+    from chinese_frontier.collection import hsk_coverage
+
+    hsk = collection.decks.id("HSK6 - 2000")
+    add_word(collection, "学生 1", established=True, deck=hsk)
+    add_word(collection, "书 1", suspended=True, deck=hsk)
+    add_word(collection, "精心 6", suspended=True, deck=hsk)
+    current = snapshot(
+        collection, {"deck_id": 1, "source_deck_ids": [hsk], "vocabulary_deck_ids": [hsk]}, {}
+    )
+    assert hsk_coverage(current) == {
+        "scale": "HSK level",
+        "levels": [["HSK 1", 1, 2], ["HSK 6", 0, 1]],
+    }
+
+
 def test_hsk_like_numbers_in_other_fronts_are_not_stripped(
     collection: Collection,
 ) -> None:
