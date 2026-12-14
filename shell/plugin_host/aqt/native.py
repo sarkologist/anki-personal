@@ -64,6 +64,8 @@ class Native:
         self.panels: dict[int, Panel] = {}
         self.actions: dict[int, Any] = {}
         self._context_actions: dict[int, Any] = {}
+        # Qt key sequence -> callback, for the shell's current state
+        self._state_shortcuts: dict[str, Callable[[], Any]] = {}
         # set by the host once the add-ons are loaded
         self.mw: Any = None
 
@@ -95,6 +97,21 @@ class Native:
                     item["shortcut"] = shortcut
                 items.append(item)
         self.notify("menu", menu=menu.name, items=items)
+
+    def state_shortcuts_changed(self) -> None:
+        """The add-ons' keys for the new state, as `AnkiQt.setStateShortcuts`
+        asks them; the shell binds the ones its own keys leave free."""
+        from aqt import gui_hooks
+
+        shortcuts: list[tuple[str, Callable[[], Any]]] = []
+        gui_hooks.state_shortcuts_will_change(self.mw.state, shortcuts)
+        self._state_shortcuts = {}
+        for keys, callback in shortcuts:
+            # Qt makes a key bound twice ambiguous; the first one wins here
+            self._state_shortcuts.setdefault(keys, callback)
+        self.notify(
+            "state_shortcuts", state=self.mw.state, keys=list(self._state_shortcuts)
+        )
 
     def operation_did_execute(self, changes: OpChanges) -> None:
         self.notify(
@@ -160,6 +177,7 @@ class Native:
             gui_hooks.operation_did_execute(changes, None)
         elif name == "set_state":
             mw.state = event["state"]
+            self.state_shortcuts_changed()
         elif name == "set_latex_commands":
             set_latex_commands(event["png"], event["svg"])
         elif name in ("set_theme", "theme_did_change"):
@@ -171,6 +189,12 @@ class Native:
         elif name == "state_did_change":
             old, mw.state = event.get("old", mw.state), event["new"]
             gui_hooks.state_did_change(mw.state, old)
+            self.state_shortcuts_changed()
+        elif name == "state_shortcut":
+            if callback := self._state_shortcuts.get(event["keys"]):
+                if event.get("card_id"):
+                    mw.reviewer.card = self._card(event["card_id"])
+                callback()
         elif name == "reviewer_did_answer_card":
             card = self._card(event["card_id"])
             gui_hooks.reviewer_did_answer_card(mw.reviewer, card, event["ease"])

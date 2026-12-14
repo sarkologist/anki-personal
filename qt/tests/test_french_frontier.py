@@ -4294,6 +4294,16 @@ def test_french_fix_panel_takes_a_typed_lemma_without_a_part_of_speech(
     assert (lemma, pos) == ("emprunter", "")
 
 
+def test_the_fix_key_opens_the_menus_fix_dialog(monkeypatch, collection, french_panels):
+    from chinese_frontier import fix_key
+
+    p = french_panels
+    _settings, note = admitted_french_note(collection, candidate())
+    monkeypatch.setattr(fix_key, "_actions", [p.controller.fix_action])
+    assert fix_key.open_for(note.cards()[0])
+    assert p.host.page().title == "Fix this sentence"
+
+
 def test_french_feedback_panel_records_the_confusion(collection, french_panels):
     p = french_panels
     _settings, note = admitted_french_note(collection, candidate())

@@ -10,7 +10,7 @@ from concurrent.futures import Future
 from dataclasses import asdict
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, Callable
 
 from anki.cards import CardId
 from anki.collection import OpChanges
@@ -19,7 +19,7 @@ from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QAction, QTimer, qconnect
 from aqt.utils import showInfo, tooltip
 
-from . import categories, panels
+from . import categories, fix_key, panels
 from .attention import EDIT, STALLED, Attention, rejections
 from .attention_ui import AttentionNotice
 from .collection import (
@@ -610,27 +610,32 @@ class Controller:
             ready_at = max(self.state.refill_at, self.state.retry_after)
             self.wake_timer.start(max(5000, int((ready_at - time.time()) * 1000)))
 
+    def fix_action(self, card: Any) -> tuple[str, Callable[[], None]] | None:
+        """The fix the reviewer menu and the fix key (`fix_key`) offer."""
+        if not mw or not mw.col:
+            return None
+        card_id = card.id
+        if is_generated(card.note()):
+            return "Fix this sentence...", lambda: self.feedback_dialog(card_id)
+        target = fix_target_for_card(mw.col, card_id, self.config())
+        if target is None:
+            return None
+        return (
+            "Fix this sentence..." if target.cloze else "Make a sentence for this word...",
+            lambda: self.fix_dialog(card_id),
+        )
+
     def reviewer_menu(self, reviewer: Any, menu: Any) -> None:
         if not mw or not mw.col or not reviewer.card:
             return
-        card_id = reviewer.card.id
+        if found := self.fix_action(reviewer.card):
+            label, open_dialog = found
+            action = menu.addAction(label)
+            qconnect(action.triggered, open_dialog)
         note = reviewer.card.note()
-        if is_generated(note):
-            action = menu.addAction("Fix this sentence...")
-            qconnect(action.triggered, lambda: self.feedback_dialog(card_id))
-            if adopted_original(note):
-                restore = menu.addAction("Restore the original card")
-                qconnect(restore.triggered, lambda: self.restore(note.id))
-            return
-        target = fix_target_for_card(mw.col, card_id, self.config())
-        if target is None:
-            return
-        action = menu.addAction(
-            "Fix this sentence..."
-            if target.cloze
-            else "Make a sentence for this word..."
-        )
-        qconnect(action.triggered, lambda: self.fix_dialog(card_id))
+        if is_generated(note) and adopted_original(note):
+            restore = menu.addAction("Restore the original card")
+            qconnect(restore.triggered, lambda: self.restore(note.id))
 
     def fix_dialog(self, card_id: int) -> None:
         """The dictionary turns a lone clozed character into its word, if cached."""
@@ -1042,6 +1047,7 @@ def install() -> None:
     gui_hooks.profile_will_close.append(controller.closed)
     gui_hooks.sync_did_finish.append(controller.tick)
     gui_hooks.reviewer_will_show_context_menu.append(controller.reviewer_menu)
+    fix_key.register(controller.fix_action)
     gui_hooks.operation_did_execute.append(
         lambda _changes, initiator: (
             controller.schedule_next() if initiator is not controller else None
