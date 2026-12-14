@@ -80,7 +80,7 @@ class Panel:
 
     def render(self, *body: dict[str, Any], submit: str = "") -> None:
         """submit names the action Enter takes in a text field (Shift+Enter in
-        a textarea is a new line); a form with one starts in its first field."""
+        a textarea is a new line); a form with one starts in its first text field."""
         self.send({"type": "render", "spec": {"body": list(body), "submit": submit}})
 
     def update(self, fields: dict[str, dict[str, Any]]) -> None:

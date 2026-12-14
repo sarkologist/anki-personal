@@ -420,9 +420,17 @@
 
     // A form with a submit action is filled from the keyboard: it starts in
     // its first field, and Enter submits it.
+    function isTextField(control) {
+        return (control instanceof HTMLInputElement && control.type === "text")
+            || control instanceof HTMLTextAreaElement;
+    }
+
+    // The first text field, so typing starts there and Enter submits from it
     function focusFirstField() {
-        const first = [...root.querySelectorAll("input, select, textarea")].find(
-            (control) => !control.disabled && !control.readOnly && !control.closest("[hidden]"),
+        const first = [...root.querySelectorAll("input, textarea")].find(
+            (control) =>
+                isTextField(control) && !control.disabled && !control.readOnly
+                && !control.closest("[hidden]"),
         );
         if (first) {
             first.focus();
@@ -438,9 +446,7 @@
         if (!submit || submitted || event.repeat || event.isComposing || event.keyCode === 229) {
             return false;
         }
-        const text = (target instanceof HTMLInputElement && target.type === "text")
-            || target instanceof HTMLTextAreaElement;
-        return text && !target.readOnly && !(target.tagName === "TEXTAREA" && event.shiftKey);
+        return isTextField(target) && !target.readOnly && !(target.tagName === "TEXTAREA" && event.shiftKey);
     }
 
     function receive(message) {
