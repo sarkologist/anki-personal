@@ -648,21 +648,45 @@ fn set_keys(ui: &Ui) {
         MainState::Overview => actions.extend(OVERVIEW_ACTIONS),
         _ => {}
     }
+    let mut keys = s.bound(&actions);
+    let state_name = crate::plugins::ui::state_name(state(ui));
+    keys.extend(ui.plugins.keys.lock().unwrap().bound(state_name, &s));
     ui.eval(
         MAIN,
         format!(
             "window.__shellKeys = {};",
-            serde_json::to_string(&s.bound(&actions)).unwrap()
+            serde_json::to_string(&keys).unwrap()
         ),
     );
 }
 
+/// The add-ons' keys changed: tell the page, unless it has none yet.
+pub fn keys_changed(ui: &Ui) {
+    if state(ui) != MainState::Home {
+        set_keys(ui);
+    }
+}
+
 pub fn shortcut(ui: &Arc<Ui>, combo: &str) {
     let s = shortcuts(ui);
-    let Some(action) = s.action(combo) else {
+    if let Some(action) = s.action(combo) {
+        action_for_state(ui, action);
         return;
-    };
-    action_for_state(ui, action);
+    }
+    let state = state(ui);
+    let state_name = crate::plugins::ui::state_name(state);
+    let qt_keys = ui
+        .plugins
+        .keys
+        .lock()
+        .unwrap()
+        .qt_keys(state_name, combo, &s);
+    if let Some(qt_keys) = qt_keys {
+        let card_id = (state == MainState::Review)
+            .then(|| ui.main.reviewer.lock().unwrap().card_id())
+            .flatten();
+        crate::plugins::ui::state_shortcut(ui, &qt_keys, card_id);
+    }
 }
 
 /// A shortcut or menu action, as the current state handles it.

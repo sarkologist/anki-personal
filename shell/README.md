@@ -84,8 +84,12 @@ on, quit the shell, list them in the settings file, e.g. `"plugins":
 Their menu items are in Tools, with Add-on Log (the host's output,
 `plugin-host.log` next to the settings) and Restart Add-ons. The host
 needs an Anki install's Python, found as for the profile import
-(`import_python`).
+(`import_python`). Keys add-ons bind for a screen
+(`state_shortcuts_will_change`) work there too, unless the shell's own keys
+already use them.
 
+- **Frontier:** `x` while reviewing opens Fix this sentence... (or Make a
+  sentence for this word...) on the card, as the More menu would.
 - **Agent pane:** the toolbar's Agent button (or Cmd+Option+Shift+E) in
   Add or Edit Current shows the pane beside the fields, as in Anki: the
   same settings, requests, transcript and Apply. Its × hides it. The agent
@@ -282,7 +286,9 @@ Options:
   and reviews it through the deck list, overview and reviewer: keys, undo,
   typed answers, audio, TTS and LaTeX. `harness/space-no-grade.js` (same
   page) checks that Space and Enter show the answer but never rate the
-  card. `harness/shortcuts-reload.js` checks
+  card. `harness/frontier-fix-key.js` (same page, on a copy set up as its
+  header says) checks the Frontier fix key and the panel's keyboard use.
+  `harness/shortcuts-reload.js` checks
   that the main window's shortcuts survive a reload of the deck list.
   `harness/sync-flow.js` syncs through
   the UI against a local server (`anki-sync-server` with

@@ -10,7 +10,7 @@ import os
 import time
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, Callable
 
 from anki.collection import OpChanges
 from anki.notes import NoteId
@@ -19,7 +19,7 @@ from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QAction, QFileDialog, QInputDialog, QTimer, qconnect
 from aqt.utils import showInfo, showWarning, tooltip
 
-from .. import panels
+from .. import fix_key, panels
 from ..panels import field
 from ..providers import (
     CALL_BUDGET,
@@ -135,15 +135,23 @@ class Controller:
 
     # Reviewer
 
+    def fix_action(self, card: Any) -> tuple[str, Callable[[], None]] | None:
+        """The fix the reviewer menu and the fix key (`fix_key`) offer."""
+        if not mw or not mw.col:
+            return None
+        note = card.note()
+        if TAG not in note.tags or MANUAL_TAG in note.tags:
+            return None
+        note_id = int(note.id)
+        return "Fix this sentence...", lambda: self.feedback_dialog(note_id)
+
     def reviewer_menu(self, reviewer: Any, menu: Any) -> None:
         if not mw or not mw.col or not reviewer.card:
             return
-        note = reviewer.card.note()
-        if TAG not in note.tags or MANUAL_TAG in note.tags:
-            return
-        note_id = int(note.id)
-        action = menu.addAction("Fix this sentence...")
-        qconnect(action.triggered, lambda: self.feedback_dialog(note_id))
+        if found := self.fix_action(reviewer.card):
+            label, open_dialog = found
+            action = menu.addAction(label)
+            qconnect(action.triggered, open_dialog)
 
     def feedback_dialog(self, note_id: int) -> None:
         note = mw.col.get_note(NoteId(note_id))
@@ -427,5 +435,6 @@ def install() -> None:
     gui_hooks.profile_will_close.append(controller.closed)
     gui_hooks.sync_did_finish.append(controller.kick)
     gui_hooks.reviewer_will_show_context_menu.append(controller.reviewer_menu)
+    fix_key.register(controller.fix_action)
     if mw.col:
         controller.opened()

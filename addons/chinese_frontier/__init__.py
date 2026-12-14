@@ -15,6 +15,9 @@ def _install() -> None:
         from . import panels
 
         panels.install()
+        from . import fix_key
+
+        fix_key.install()
         from .runtime import install
 
         install()

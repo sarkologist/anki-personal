@@ -163,7 +163,7 @@ Vocabulary and conjugation consume the same French new-card budget; missed days
 never accumulate introductions.
 
 Only generated French notes are automatically rechecked when their visible fields
-or policy change. Right-click one during review and choose **Fix this sentence...**
+or policy change. Right-click one during review and choose **Fix this sentence...** (or press `x`)
 to say what's wrong: the same reasons as Chinese, words to avoid and a free note.
 The replacement must fix every complaint, never reuses a rejected sentence, and the
 feedback stays in `Source` (tags `french-frontier::feedback::<reason>`) for later

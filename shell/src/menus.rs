@@ -108,7 +108,7 @@ pub fn qt_accelerator(keys: &str) -> Option<String> {
     (!RESERVED.contains(&accel.as_str())).then_some(accel)
 }
 
-fn qt_chord(keys: &str) -> Option<String> {
+pub(crate) fn qt_chord(keys: &str) -> Option<String> {
     let keys = keys.trim();
     if keys.is_empty() || keys.contains(',') {
         return None;
