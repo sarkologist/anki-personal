@@ -204,6 +204,59 @@ impl Shortcuts {
     }
 }
 
+/// Keys add-ons bind for one state (`state_shortcuts_will_change`, as the
+/// plugin host asks them), in the page's combo form, each with the Qt
+/// sequence it came as. The shell's own keys win a combo both bind.
+#[derive(Debug, Clone, Default)]
+pub struct AddonKeys {
+    /// `plugins::ui::state_name`'s name for the state
+    state: String,
+    keys: Vec<(String, String)>,
+}
+
+impl AddonKeys {
+    pub fn new(state: &str, qt_keys: &[String]) -> Self {
+        AddonKeys {
+            state: state.to_string(),
+            keys: qt_keys
+                .iter()
+                .filter_map(|qt| Some((from_qt(qt)?, qt.clone())))
+                .collect(),
+        }
+    }
+
+    /// The combos the page should send in `state`.
+    pub fn bound(&self, state: &str, own: &Shortcuts) -> Vec<String> {
+        self.free(state, own)
+            .map(|(combo, _)| combo.clone())
+            .collect()
+    }
+
+    /// The Qt sequence to run for a pressed combo, if an add-on has it.
+    pub fn qt_keys(&self, state: &str, combo: &str, own: &Shortcuts) -> Option<String> {
+        self.free(state, own)
+            .find(|(c, _)| c == combo)
+            .map(|(_, qt)| qt.clone())
+    }
+
+    fn free<'a>(
+        &'a self,
+        state: &str,
+        own: &'a Shortcuts,
+    ) -> impl Iterator<Item = &'a (String, String)> + 'a {
+        let current = self.state == state;
+        self.keys
+            .iter()
+            .filter(move |(combo, _)| current && own.action(combo).is_none())
+    }
+}
+
+/// A Qt key sequence (Qt's Ctrl is Cmd on macOS, its Meta is Ctrl) as the
+/// page reports the combo; None for a multi-chord sequence.
+pub fn from_qt(keys: &str) -> Option<String> {
+    crate::menus::qt_chord(keys).map(|chord| normalize(&chord))
+}
+
 /// The answer keys the old Anki uses, if they differ from 1-4: the hjkl
 /// add-on's config (when enabled), with Anki's own answer keys
 /// (`answer_keys` in the profile manager's meta, from the import) first.
@@ -384,6 +437,27 @@ mod test {
         ] {
             assert_eq!(s.action(combo), Some(action), "{combo}");
         }
+    }
+
+    #[test]
+    fn qt_sequences_become_page_combos() {
+        assert_eq!(from_qt("x").as_deref(), Some("x"));
+        assert_eq!(from_qt("Shift+X").as_deref(), Some("Shift+x"));
+        assert_eq!(from_qt("Ctrl+Alt+E").as_deref(), Some("Cmd+Alt+e"));
+        assert_eq!(from_qt("Meta+K").as_deref(), Some("Ctrl+k"));
+        assert_eq!(from_qt("Ctrl+X, Ctrl+C"), None);
+    }
+
+    #[test]
+    fn add_on_keys_hold_in_their_state_where_the_shells_own_are_free() {
+        let own = Shortcuts::new(&[], &BTreeMap::new());
+        let keys = AddonKeys::new("review", &["x".into(), "E".into()]);
+        // "e" edits the note
+        assert_eq!(keys.bound("review", &own), vec!["x"]);
+        assert_eq!(keys.qt_keys("review", "x", &own).as_deref(), Some("x"));
+        assert_eq!(keys.qt_keys("review", "e", &own), None);
+        assert!(keys.bound("overview", &own).is_empty());
+        assert_eq!(keys.qt_keys("overview", "x", &own), None);
     }
 
     #[test]

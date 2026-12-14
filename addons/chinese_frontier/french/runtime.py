@@ -19,7 +19,7 @@ from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QAction, QTimer, qconnect
 from aqt.utils import tooltip
 
-from .. import categories, panels
+from .. import categories, fix_key, panels
 from ..attention import EDIT, STALLED, Attention, rejections
 from ..attention_ui import AttentionNotice
 from ..collection import MAX_REPAIRS
@@ -794,21 +794,31 @@ class Controller:
             lambda exc: self.failed(exc, epoch)
         ).run_in_background(initiator=self)
 
+    def fix_action(self, card: Any) -> tuple[str, Callable[[], None]] | None:
+        """The fix the reviewer menu and the fix key (`fix_key`) offer."""
+        if not mw or not mw.col:
+            return None
+        card_id = int(card.id)
+        note = card.note()
+        note_id = int(note.id)
+        if is_generated(note):
+            return "Fix this sentence...", lambda: self.feedback_dialog(note_id)
+        if fix_target_for_card(mw.col, card_id):
+            return "Fix this sentence...", lambda: self.fix_dialog(card_id)
+        return None
+
     def reviewer_menu(self, reviewer: Any, menu: Any) -> None:
         if not mw or not mw.col or not reviewer.card:
             return
-        card_id = int(reviewer.card.id)
+        if found := self.fix_action(reviewer.card):
+            label, open_dialog = found
+            action = menu.addAction(label)
+            qconnect(action.triggered, open_dialog)
         note = reviewer.card.note()
-        note_id = int(note.id)
-        if is_generated(note):
-            action = menu.addAction("Fix this sentence...")
-            qconnect(action.triggered, lambda: self.feedback_dialog(note_id))
-            if adopted_original(note):
-                restore = menu.addAction("Restore the original card")
-                qconnect(restore.triggered, lambda: self.restore(note_id))
-        elif fix_target_for_card(mw.col, card_id):
-            action = menu.addAction("Fix this sentence...")
-            qconnect(action.triggered, lambda: self.fix_dialog(card_id))
+        if is_generated(note) and adopted_original(note):
+            note_id = int(note.id)
+            restore = menu.addAction("Restore the original card")
+            qconnect(restore.triggered, lambda: self.restore(note_id))
 
     def restore(self, note_id: int) -> None:
         CollectionOp(parent=mw, op=lambda col: restore_original(col, note_id)).success(
@@ -1309,6 +1319,7 @@ def install() -> None:
     gui_hooks.profile_will_close.append(controller.closed)
     gui_hooks.sync_did_finish.append(controller.tick)
     gui_hooks.reviewer_will_show_context_menu.append(controller.reviewer_menu)
+    fix_key.register(controller.fix_action)
     gui_hooks.reviewer_did_answer_card.append(
         lambda *_args: mw.progress.single_shot(1500, controller.tick)
     )

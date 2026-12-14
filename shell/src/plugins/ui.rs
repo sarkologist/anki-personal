@@ -62,6 +62,8 @@ pub struct Plugins {
     panels: Mutex<HashMap<String, u64>>,
     /// The add-ons' items in Tools.
     pub tools: Mutex<Vec<MenuItem>>,
+    /// The add-ons' keys for the main window's state.
+    pub keys: Mutex<crate::shortcuts::AddonKeys>,
     pub editors: super::editors::State,
     pub windows: super::windows::State,
 }
@@ -72,6 +74,7 @@ impl Plugins {
             host: PluginHost::new(shell),
             panels: Mutex::new(HashMap::new()),
             tools: Mutex::new(vec![]),
+            keys: Default::default(),
             editors: Default::default(),
             windows: Default::default(),
         }
@@ -265,6 +268,16 @@ pub fn context_menu(ui: &Ui, card_id: i64) -> Vec<MenuItem> {
         .unwrap_or_default()
 }
 
+/// An add-on's key for the state (`state_shortcuts_will_change`) was
+/// pressed: run it on the card being reviewed, if any.
+pub fn state_shortcut(ui: &Ui, keys: &str, card_id: Option<i64>) {
+    notify(
+        ui,
+        "state_shortcut",
+        json!({"keys": keys, "card_id": card_id}),
+    );
+}
+
 pub fn menu_action(ui: &Ui, id: u64) {
     notify(ui, "menu_action", json!({"id": id}));
 }
@@ -294,6 +307,8 @@ fn forget_host_ui(ui: &Arc<Ui>) {
     crate::browser_window::host_stopped(ui);
     ui.plugins.tools.lock().unwrap().clear();
     crate::menus::set_tools(ui, vec![]);
+    *ui.plugins.keys.lock().unwrap() = Default::default();
+    main_window::keys_changed(ui);
     let labels: Vec<String> = ui
         .plugins
         .panels
@@ -383,6 +398,12 @@ fn on_host(ui: &Arc<Ui>, op: &str, msg: &Value) -> Option<Value> {
                 serde_json::from_value(msg["items"].clone()).unwrap_or_default();
             *ui.plugins.tools.lock().unwrap() = items.clone();
             crate::menus::set_tools(ui, items);
+        }
+        "state_shortcuts" => {
+            let keys: Vec<String> = serde_json::from_value(msg["keys"].clone()).unwrap_or_default();
+            *ui.plugins.keys.lock().unwrap() =
+                crate::shortcuts::AddonKeys::new(msg["state"].as_str().unwrap_or_default(), &keys);
+            main_window::keys_changed(ui);
         }
         "web_exports" => ui.shell.addon_files.set_exports(
             msg["module"].as_str().unwrap_or_default(),

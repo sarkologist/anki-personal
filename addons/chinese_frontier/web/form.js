@@ -109,12 +109,6 @@
             list.id = `${input.id}-items`;
             const node = el("div");
             node.append(input, list);
-            input.addEventListener("keydown", (event) => {
-                if (event.key === "Enter" && submit) {
-                    event.preventDefault();
-                    act(submit);
-                }
-            });
             return {
                 node,
                 control: input,
@@ -421,11 +415,38 @@
         return node;
     }
 
+    // A form with a submit action is filled from the keyboard: it starts in
+    // its first field, and Enter submits it.
+    function focusFirstField() {
+        const first = [...root.querySelectorAll("input, select, textarea")].find(
+            (control) => !control.disabled && !control.readOnly && !control.closest("[hidden]"),
+        );
+        if (first) {
+            first.focus();
+        }
+    }
+
+    // Enter on a focused button clicks it, and a list's Enter is its own
+    // (its "activate" action); Shift+Enter starts a new line in a textarea.
+    function entersSubmit(event) {
+        const target = event.target;
+        if (!submit || event.isComposing || !(target instanceof Element)) {
+            return false;
+        }
+        if (target.closest("button, [role=listbox]")) {
+            return false;
+        }
+        return !(target.tagName === "TEXTAREA" && event.shiftKey);
+    }
+
     function receive(message) {
         if (message.type === "render") {
             fields.clear();
             submit = message.spec.submit || "";
             root.replaceChildren(...message.spec.body.map(build));
+            if (submit) {
+                focusFirstField();
+            }
         } else if (message.type === "update") {
             for (const [name, props] of Object.entries(message.fields)) {
                 const field = fields.get(name);
@@ -439,6 +460,9 @@
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
             post({ type: "close" });
+        } else if (event.key === "Enter" && entersSubmit(event)) {
+            event.preventDefault();
+            act(submit);
         }
     });
 

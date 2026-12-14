@@ -71,6 +71,12 @@ PROBE = textwrap.dedent(
         qconnect(item.triggered, lambda: tooltip("context"))
 
     gui_hooks.reviewer_will_show_context_menu.append(context)
+
+    def keys(state, shortcuts):
+        if state == "review":
+            shortcuts.append(("Shift+X", lambda: tooltip(f"key {mw.reviewer.card.id}")))
+
+    gui_hooks.state_shortcuts_will_change.append(keys)
     gui_hooks.deck_browser_will_render_content.append(
         lambda _browser, content: setattr(content, "stats", content.stats + "<b>probe</b>")
     )
@@ -278,6 +284,27 @@ def test_reviewer_hooks_get_the_card(host):
     shell.event("state_did_change", new="review", old="overview")
     seen = shell.message("probe:seen")["value"]
     assert ["answered", card_id, 3] in seen and ["state", "review", "overview"] in seen
+
+
+def test_add_ons_shortcuts_for_a_state_reach_the_shell_and_run_on_its_card(host):
+    shell, _proc, _probe = host
+    shell.event("state_did_change", new="review", old="overview")
+    assert shell.wait_for("state_shortcuts") == {
+        "op": "state_shortcuts",
+        "state": "review",
+        "keys": ["Shift+X"],
+    }
+    card_id = shell.col.find_cards("")[0]
+    shell.event("state_shortcut", keys="Shift+X", card_id=card_id)
+    assert shell.wait_for("tooltip")["text"] == f"key {card_id}"
+    shell.event("state_did_change", new="overview", old="review")
+    assert shell.wait_for("state_shortcuts")["keys"] == []
+
+
+def test_a_restarted_host_reports_its_shortcuts_for_the_shells_state(host):
+    shell, _proc, _probe = host
+    shell.event("set_state", state="review")
+    assert shell.wait_for("state_shortcuts")["keys"] == ["Shift+X"]
 
 
 def test_add_ons_see_the_shells_theme(host):

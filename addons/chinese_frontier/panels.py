@@ -79,7 +79,8 @@ class Panel:
         self.host.eval(f"frontierPanel.receive({json.dumps(message)})")
 
     def render(self, *body: dict[str, Any], submit: str = "") -> None:
-        """submit names the action Enter in a text input takes."""
+        """submit names the action Enter takes in any field (Shift+Enter in a
+        textarea is a new line); a form with one starts in its first field."""
         self.send({"type": "render", "spec": {"body": list(body), "submit": submit}})
 
     def update(self, fields: dict[str, dict[str, Any]]) -> None:
@@ -216,6 +217,8 @@ class QtHost:
         qconnect(dialog.finished, finished)
         self.web.load_url(QUrl(f"{mw.serverURL()}_addons/{module}/{path}"))
         dialog.show()
+        # so the page's focused field takes keys at once
+        self.web.setFocus()
 
     def eval(self, js: str) -> None:
         self.web.eval(js)
