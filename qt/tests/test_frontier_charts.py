@@ -9,7 +9,12 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
+from anki.collection import Collection
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "addons"))
+from chinese_frontier import deck_stats  # noqa: E402
 from chinese_frontier.charts import (  # noqa: E402
     AUDIT_MESSAGES,
     charts_html,
@@ -181,3 +186,160 @@ def test_coverage_chart_shows_established_share_of_each_level():
     assert "Established words by CEFR level" in coverage
     assert "A1" in coverage and "447 / 1361 (33%)" in coverage
     assert "Top 1000" in coverage and "404 / 1000 (40%)" in coverage
+
+
+# The Stats window's section (deck_stats_will_render_content)
+##################################################################
+
+HSK = {"scale": "HSK level", "levels": [["HSK 1", 120, 150], ["HSK 2", 40, 150]]}
+CEFR = {
+    "scale": "CEFR level",
+    "levels": [["A1", 447, 1361]],
+    "frequency": [["Top 1000", 404, 1000]],
+}
+
+
+@pytest.fixture
+def languages(tmp_path):
+    """Languages::Chinese and Languages::French set up in each language's
+    Frontier settings, an unrelated deck, and a note in each."""
+    col = Collection(str(tmp_path / "test.anki2"))
+    ids = {
+        name: col.decks.id(name)
+        for name in ("Languages::Chinese", "Languages::French", "Other")
+    }
+    for did in ids.values():
+        note = col.new_note(col.models.by_name("Basic"))
+        note["Front"] = "front"
+        col.add_note(note, did)
+    col.set_config("chineseFrontier", {"deck_id": ids["Languages::Chinese"]})
+    col.set_config("frenchFrontier", {"deck_id": ids["Languages::French"]})
+    coverage = {"chineseFrontier": HSK, "frenchFrontier": CEFR}
+    yield col, ids, coverage
+    col.close()
+
+
+def stats(col, coverage, search):
+    known = [
+        deck_stats.Language(
+            "Chinese Frontier", "chineseFrontier", lambda: coverage["chineseFrontier"]
+        ),
+        deck_stats.Language(
+            "French Frontier", "frenchFrontier", lambda: coverage["frenchFrontier"]
+        ),
+    ]
+    return "".join(deck_stats.sections(col, search, known))
+
+
+def test_a_chinese_deck_shows_hsk_levels_only(languages):
+    col, _ids, coverage = languages
+    html = stats(col, coverage, 'deck:"Languages::Chinese"')
+    assert "Established words by HSK level" in html and "120 / 150 (80%)" in html
+    assert "CEFR" not in html
+
+
+def test_a_french_deck_shows_cefr_levels_and_frequency_bands(languages):
+    col, _ids, coverage = languages
+    html = stats(col, coverage, 'deck:"Languages::French"')
+    assert "Established words by CEFR level" in html
+    assert "447 / 1361 (33%)" in html and "Top 1000" in html
+    assert "HSK" not in html
+
+
+def test_a_parent_of_both_shows_both(languages):
+    col, _ids, coverage = languages
+    html = stats(col, coverage, "deck:Languages")
+    assert "HSK level" in html and "CEFR level" in html
+
+
+def test_another_deck_shows_nothing(languages):
+    col, _ids, coverage = languages
+    assert stats(col, coverage, "deck:Other") == ""
+
+
+def test_the_current_deck_is_the_collections(languages):
+    col, ids, coverage = languages
+    col.decks.select(ids["Languages::French"])
+    assert "CEFR level" in stats(col, coverage, "deck:current")
+    col.decks.select(ids["Other"])
+    assert stats(col, coverage, "deck:current") == ""
+
+
+def test_the_whole_collection_shows_every_language(languages):
+    col, _ids, coverage = languages
+    html = stats(col, coverage, "")
+    assert "HSK level" in html and "CEFR level" in html
+
+
+def test_chinese_vocabulary_decks_count_as_chinese(languages):
+    col, ids, coverage = languages
+    settings = col.get_config("chineseFrontier")
+    col.set_config(
+        "chineseFrontier", settings | {"vocabulary_deck_ids": [ids["Other"]]}
+    )
+    assert "HSK level" in stats(col, coverage, "deck:Other")
+
+
+def test_a_language_without_a_deck_shows_nothing(languages):
+    col, _ids, coverage = languages
+    col.remove_config("frenchFrontier")
+    assert stats(col, coverage, "").count("<section") == 1
+
+
+def test_before_the_first_scan_a_line_says_so(languages):
+    col, _ids, coverage = languages
+    coverage["chineseFrontier"] = {}
+    html = stats(col, coverage, 'deck:"Languages::Chinese"')
+    assert "<svg" not in html
+    assert "Chinese Frontier" in html and "scan" in html
+
+
+def test_an_invalid_search_shows_nothing(languages):
+    col, _ids, coverage = languages
+    assert stats(col, coverage, "deck:(") == ""
+
+
+def test_the_section_takes_the_pages_text_colour():
+    html = deck_stats.section(CEFR)
+    assert "currentColor" in html
+    assert not re.search(r"(?<![\w-])color:\s*#", html)
+
+
+def test_installs_only_where_the_hook_exists():
+    class Hook(list):
+        pass
+
+    shell_hooks = type("GuiHooks", (), {"deck_stats_will_render_content": Hook()})
+    assert deck_stats.install(shell_hooks, lambda: None, [])
+    assert len(shell_hooks.deck_stats_will_render_content) == 1
+    # Qt Anki loads the same add-on folder; its gui_hooks have no such hook
+    assert not deck_stats.install(object(), lambda: None, [])
+
+
+def test_an_unbalanced_search_cant_escape_to_other_decks(languages):
+    col, _ids, coverage = languages
+    assert stats(col, coverage, "deck:Other) OR (deck:Other") == ""
+
+
+def test_a_failing_language_is_skipped_and_stays_installed(languages):
+    col, _ids, coverage = languages
+
+    class Hook(list):
+        pass
+
+    hooks = type("GuiHooks", (), {"deck_stats_will_render_content": Hook()})
+
+    def broken():
+        raise RuntimeError("collection busy")
+
+    known = [
+        deck_stats.Language("Chinese Frontier", "chineseFrontier", broken),
+        deck_stats.Language(
+            "French Frontier", "frenchFrontier", lambda: coverage["frenchFrontier"]
+        ),
+    ]
+    deck_stats.install(hooks, lambda: col, known)
+    content = type("Content", (), {"search": "", "sections": []})()
+    for render in hooks.deck_stats_will_render_content:
+        render(content)
+    assert len(content.sections) == 1 and "CEFR level" in content.sections[0]

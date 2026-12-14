@@ -89,7 +89,12 @@ needs an Anki install's Python, found as for the profile import
 already use them.
 
 - **Frontier:** `x` while reviewing opens Fix this sentence... (or Make a
-  sentence for this word...) on the card, as the More menu would.
+  sentence for this word...) on the card, as the More menu would. Stats
+  shows its established words by level (HSK; CEFR and frequency bands)
+  below the graphs for the languages whose Frontier decks the search
+  covers, from its last scan.
+- Add-ons add sections to Stats through `deck_stats_will_render_content`,
+  the shell's own hook (Qt Anki has none, so test for it).
 - **Agent pane:** the toolbar's Agent button (or Cmd+Option+Shift+E) in
   Add or Edit Current shows the pane beside the fields, as in Anki: the
   same settings, requests, transcript and Apply. Its × hides it. The agent
@@ -288,6 +293,10 @@ Options:
   page) checks that Space and Enter show the answer but never rate the
   card. `harness/frontier-fix-key.js` (same page, on a copy set up as its
   header says) checks the Frontier fix key and the panel's keyboard use.
+  `--test harness/stats-addon.js --test-page stats` checks Frontier's
+  sections on Stats for a Chinese deck, a French deck, their parent and
+  another deck, light and dark, and saves a PNG of each (`testSnapshot`);
+  its header says how to set up the copy.
   `harness/shortcuts-reload.js` checks
   that the main window's shortcuts survive a reload of the deck list.
   `harness/sync-flow.js` syncs through

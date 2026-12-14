@@ -109,6 +109,11 @@ PROBE = textwrap.dedent(
             mw.col.models.all()
         if text in ("probe:fill cache", "probe:cache"):
             return (True, len(mw.col.models._cache))
+        if text == "probe:stats boom":
+            def boom(content):
+                raise Exception("stats boom")
+            gui_hooks.deck_stats_will_render_content.append(boom)
+            return (True, None)
         if text == "probe:config":
             config = mw.addonManager.getConfig(__name__)
             config["n"] += 1
@@ -118,6 +123,9 @@ PROBE = textwrap.dedent(
 
     gui_hooks.webview_did_receive_js_message.append(message)
     mw.addonManager.setWebExports(__name__, r"web/.*")
+    gui_hooks.deck_stats_will_render_content.append(
+        lambda content: content.sections.append(f"<b>{content.search}</b>")
+    )
     """
 )
 
@@ -333,6 +341,14 @@ def test_the_deck_browser_gets_the_add_ons_html(host):
     )
 
 
+def test_the_stats_page_gets_the_add_ons_sections_for_its_search(host):
+    shell, _proc, _probe = host
+    assert shell.event("deck_stats_will_render_content", search="deck:current") == (
+        remote.OK,
+        {"sections": ["<b>deck:current</b>"]},
+    )
+
+
 def test_unhandled_page_messages_say_so(host):
     shell, _proc, _probe = host
     assert shell.message("someone else's") == {"handled": False, "value": None}
@@ -405,3 +421,13 @@ def _alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+def test_a_failing_stats_hook_skips_its_section_and_stays(host):
+    shell, _proc, _probe = host
+    shell.message("probe:stats boom")
+    for _ in range(2):
+        assert shell.event("deck_stats_will_render_content", search="x") == (
+            remote.OK,
+            {"sections": ["<b>x</b>"]},
+        )

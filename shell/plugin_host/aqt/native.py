@@ -224,6 +224,10 @@ class Native:
             content = DeckBrowserContent(tree="", stats="")
             gui_hooks.deck_browser_will_render_content(mw.deckBrowser, content)
             return {"stats": content.stats}
+        elif name == "deck_stats_will_render_content":
+            content = gui_hooks.DeckStatsContent(search=event.get("search", ""))
+            gui_hooks.deck_stats_will_render_content(content)
+            return {"sections": content.sections}
         elif name == "webview_did_receive_js_message":
             context = {"deckBrowser": mw.deckBrowser, "review": mw.reviewer}.get(
                 event.get("context", ""), event.get("context")

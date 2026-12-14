@@ -60,3 +60,41 @@ unsafe fn to_json(result: &AnyObject) -> Option<Value> {
     let list: Vec<Value> = serde_json::from_slice(&data?.to_vec()).ok()?;
     list.into_iter().next()
 }
+
+/// `takeSnapshotWithConfiguration:completionHandler:` (what the page shows
+/// now), as PNG; for tests.
+///
+/// # Safety
+/// `webview` is a WKWebView, and this runs on the main thread.
+pub unsafe fn snapshot_png(webview: *mut c_void, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+    let webview = &*(webview as *const AnyObject);
+    let done = Cell::new(Some(done));
+    let block = RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
+        let png = if image.is_null() {
+            None
+        } else {
+            png_data(&*image)
+        };
+        if let Some(done) = done.take() {
+            done(png);
+        }
+    });
+    let _: () = msg_send![
+        webview,
+        takeSnapshotWithConfiguration: std::ptr::null_mut::<AnyObject>(),
+        completionHandler: &*block
+    ];
+}
+
+/// An NSImage as PNG bytes.
+unsafe fn png_data(image: &AnyObject) -> Option<Vec<u8>> {
+    /// `NSBitmapImageFileTypePNG`
+    const PNG: usize = 4;
+    let tiff: Option<Retained<NSData>> = msg_send![image, TIFFRepresentation];
+    let rep: Option<Retained<AnyObject>> =
+        msg_send![class!(NSBitmapImageRep), imageRepWithData: &*tiff?];
+    let properties: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionary];
+    let png: Option<Retained<NSData>> =
+        msg_send![&*rep?, representationUsingType: PNG, properties: &*properties];
+    Some(png?.to_vec())
+}

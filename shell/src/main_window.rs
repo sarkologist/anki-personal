@@ -586,9 +586,12 @@ fn open_custom_study(ui: &Ui, did: i64) {
     }
 }
 
+/// The Stats window's label.
+pub const STATS: &str = "stats";
+
 pub fn open_stats(ui: &Ui) {
     let _ = ui.open_window(
-        "stats",
+        STATS,
         &ui.main.tr.qt_misc_stats(),
         WebviewKind::DeckStats,
         Content::Route("graphs".into()),

@@ -113,6 +113,7 @@ fn screen_label(page: &str) -> Option<&'static str> {
         "media-check" => Some(crate::screens::MEDIA_CHECK),
         "empty-cards" => Some(crate::screens::EMPTY_CARDS),
         "card-layout" => Some(crate::card_layout::LABEL),
+        "stats" => Some(crate::main_window::STATS),
         _ => None,
     }
 }
@@ -125,6 +126,7 @@ fn open_screen(ui: &Arc<Ui>, page: &str) {
         "custom-study" => crate::screens::open_custom_study(ui, current_deck(ui)),
         "media-check" => crate::screens::open_media_check(ui),
         "empty-cards" => crate::screens::open_empty_cards(ui),
+        "stats" => crate::main_window::open_stats(ui),
         "card-layout" => match layout_test_note(&ui.shell) {
             Ok(note) => crate::card_layout::open(ui, note, 0, ""),
             Err(err) => println!(
@@ -858,6 +860,28 @@ pub fn start(ui: &Arc<Ui>, run: TestRun) -> Result<()> {
             rx.recv_timeout(Duration::from_secs(5))
                 .unwrap_or(Value::Null)
         });
+    // a window's page as shown, saved as PNG: `label\npath`
+    let u = ui.clone();
+    ui.shell.bridge.register("testSnapshot", move |_, _, args| {
+        use tauri::Manager;
+        let (label, path) = args.split_once('\n').unwrap_or((args, ""));
+        let Some(window) = u.app.get_webview_window(label) else {
+            return json!(false);
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = window.with_webview(move |webview| {
+            // SAFETY: inner() is the WKWebView; this runs on the main thread
+            unsafe {
+                crate::webkit::snapshot_png(webview.inner(), move |png| {
+                    let _ = tx.send(png);
+                })
+            };
+        });
+        match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Some(png)) => json!(std::fs::write(path, png).is_ok()),
+            _ => json!(false),
+        }
+    });
     let u = ui.clone();
     ui.shell.bridge.register("testEval", move |_, _, args| {
         let (label, js) = args.split_once('\n').unwrap_or((args, ""));
