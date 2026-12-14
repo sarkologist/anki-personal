@@ -184,9 +184,12 @@ open out/shell/AnkiShell.app
 development, `cargo run -p anki-shell` finds `out/qt/_aqt/data/web` by itself.
 
 The shell uses the old Anki's profile folders (`~/Library/Application
-Support/Anki2`). Only one app can have a collection open at a time; the
-shell shows rslib's lock error if the old Anki has it, so close the profile
-there first. On first start it imports the profile list and sync settings
+Support/Anki2`). Only one app can have a collection open at a time: two
+writing it corrupt it. The shell refuses a profile whose collection another
+process has open (another copy of the shell, the old Anki, a `sqlite3`) and
+names it on the home page, so close the profile there first. While it has a
+profile open, the shell holds an `flock` on the profile's `shell.lock`. On
+first start it imports the profile list and sync settings
 from `prefs21.db`, using an Anki install's Python (`ANKI_SHELL_PYTHON`, the
 launcher's venv, or `~/.anki-stable`). **Profiles > Re-import from Anki**
 repeats that import.

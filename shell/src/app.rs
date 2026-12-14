@@ -557,10 +557,15 @@ impl Ui {
                     self.save_settings();
                     String::new()
                 }
-                Err(err @ (OpenError::Locked(_) | OpenError::InUse(_))) => format!("Can't open \"{name}\": {err}"),
+                Err(err @ (OpenError::Locked(_) | OpenError::InUse(_))) => {
+                    format!("Can't open \"{name}\": {err}")
+                }
                 Err(err) => format!("Opening \"{name}\" failed: {err}"),
             },
         };
+        if !status.is_empty() {
+            tracing::warn!(status, "no profile open");
+        }
         *self.status.lock().unwrap() = status;
     }
 

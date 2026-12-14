@@ -200,7 +200,8 @@ fn all_pids() -> Vec<i32> {
 /// The descriptors of `pid` that are files; none if we may not look.
 fn vnode_fds(pid: i32) -> Vec<i32> {
     // SAFETY: a null buffer asks for the size needed
-    let size = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+    let size =
+        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
     if size <= 0 {
         return vec![];
     }
@@ -211,7 +212,13 @@ fn vnode_fds(pid: i32) -> Vec<i32> {
     // SAFETY: the buffer has room for `capacity` bytes, and the call
     // returns how many it filled
     let filled = unsafe {
-        libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, fds.as_mut_ptr().cast(), capacity)
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDLISTFDS,
+            0,
+            fds.as_mut_ptr().cast(),
+            capacity,
+        )
     };
     if filled <= 0 {
         return vec![];
@@ -405,7 +412,11 @@ mod test {
         fn spawn_with(paths: &ProfilePaths, env: &[(&str, &str)]) -> Holder {
             use std::io::BufRead;
             let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "profile::test::hold_profile_in_child", "--nocapture"])
+                .args([
+                    "--exact",
+                    "profile::test::hold_profile_in_child",
+                    "--nocapture",
+                ])
                 .env("HOLD_PROFILE", &paths.folder)
                 .envs(env.iter().copied())
                 .stdin(std::process::Stdio::piped())
