@@ -419,7 +419,7 @@
     }
 
     // A form with a submit action is filled from the keyboard: it starts in
-    // its first field, and Enter submits it.
+    // its first text field, and Enter in a text field submits it.
     function isTextField(control) {
         return (control instanceof HTMLInputElement && control.type === "text")
             || control instanceof HTMLTextAreaElement;
