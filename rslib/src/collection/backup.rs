@@ -11,7 +11,6 @@ use std::thread;
 use std::thread::JoinHandle;
 use std::time::SystemTime;
 
-use anki_io::read_locked_db_file;
 use anki_proto::config::preferences::BackupLimits;
 use chrono::prelude::*;
 use itertools::Itertools;
@@ -39,7 +38,7 @@ impl Collection {
         } else {
             let tr = self.tr.clone();
             self.storage.checkpoint()?;
-            let col_data = read_locked_db_file(&self.col_path)?;
+            let col_data = self.storage.file_contents()?;
             self.update_last_backup_timestamp()?;
             Ok(Some(thread::spawn(move || {
                 backup_inner(&col_data, &backup_folder, limits, &tr)
