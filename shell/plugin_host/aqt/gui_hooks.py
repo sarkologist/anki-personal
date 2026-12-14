@@ -6,6 +6,7 @@ below; the shell fires the ones listed in aqt.native."""
 
 from __future__ import annotations
 
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -19,7 +20,8 @@ class DeckStatsContent:
 
     search: str
     # HTML each, shown below the graphs in a shadow root: its own styles,
-    # the page's font and text colour, no scripts.
+    # the page's font and text colour. <script> tags don't run, but inline
+    # handlers (onerror, onload) do, so escape any data you put in it.
     sections: list[str] = field(default_factory=list)
 
 
@@ -45,13 +47,14 @@ class _DeckStatsWillRenderContentHook:
         return len(self._hooks)
 
     def __call__(self, content: DeckStatsContent) -> None:
-        for hook in self._hooks:
+        # unlike the generated hooks, a failing one is logged and kept, and
+        # the others' sections still show
+        for hook in list(self._hooks):
             try:
                 hook(content)
             except Exception:
-                # as the generated hooks: a failing hook is removed
-                self._hooks.remove(hook)
-                raise
+                print(f"deck_stats_will_render_content: {hook!r} failed:")
+                traceback.print_exc()
 
 
 deck_stats_will_render_content = _DeckStatsWillRenderContentHook()

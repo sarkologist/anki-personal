@@ -109,6 +109,11 @@ PROBE = textwrap.dedent(
             mw.col.models.all()
         if text in ("probe:fill cache", "probe:cache"):
             return (True, len(mw.col.models._cache))
+        if text == "probe:stats boom":
+            def boom(content):
+                raise Exception("stats boom")
+            gui_hooks.deck_stats_will_render_content.append(boom)
+            return (True, None)
         if text == "probe:config":
             config = mw.addonManager.getConfig(__name__)
             config["n"] += 1
@@ -416,3 +421,13 @@ def _alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+def test_a_failing_stats_hook_skips_its_section_and_stays(host):
+    shell, _proc, _probe = host
+    shell.message("probe:stats boom")
+    for _ in range(2):
+        assert shell.event("deck_stats_will_render_content", search="x") == (
+            remote.OK,
+            {"sections": ["<b>x</b>"]},
+        )

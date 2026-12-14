@@ -5,7 +5,8 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 An add-on's section on the stats page (the shell's
 `deck_stats_will_render_content`). Its HTML goes in a shadow root, so its
 styles and the page's don't mix; it inherits the page's font and text
-colour, and its scripts don't run.
+colour. Its <script> tags don't run, but inline handlers (onerror, onload)
+do: the HTML is trusted, and add-ons must escape their data in it.
 -->
 <script lang="ts">
     import { pageTheme } from "$lib/sveltelib/theme";

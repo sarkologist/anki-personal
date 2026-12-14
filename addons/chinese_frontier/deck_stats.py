@@ -6,6 +6,7 @@ coverage is the last scan's (the Charts tab's), never recomputed here."""
 
 from __future__ import annotations
 
+import traceback
 from dataclasses import dataclass
 from html import escape
 from typing import Any, Callable
@@ -57,11 +58,10 @@ def finds_cards_in(col: Any, search: str, deck_ids: set[int]) -> bool:
 
     if not deck_ids:
         return False
-    query = "did:" + ",".join(map(str, sorted(deck_ids)))
-    if search.strip():
-        query = f"({search}) {query}"
+    decks = "did:" + ",".join(map(str, sorted(deck_ids)))
     try:
-        return bool(col.find_cards(query))
+        # each part parsed on its own, so the search can't escape a group
+        return bool(col.find_cards(col.build_search_string(search, decks)))
     except SearchError:
         # the page shows the search's error itself
         return False
@@ -82,11 +82,17 @@ def section(coverage: dict[str, Any], name: str = "") -> str:
 
 
 def sections(col: Any, search: str, languages: list[Language]) -> list[str]:
-    return [
-        section(language.coverage(), language.name)
-        for language in languages
-        if finds_cards_in(col, search, decks(col, language.settings_key))
-    ]
+    """A language that fails (a busy collection, odd settings) is left out
+    and logged, so the others still show and the hook stays installed."""
+    found = []
+    for language in languages:
+        try:
+            if finds_cards_in(col, search, decks(col, language.settings_key)):
+                found.append(section(language.coverage(), language.name))
+        except Exception:
+            print(f"{language.name}: no Stats section:")
+            traceback.print_exc()
+    return found
 
 
 def install(

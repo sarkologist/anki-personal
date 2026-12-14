@@ -314,3 +314,32 @@ def test_installs_only_where_the_hook_exists():
     assert len(shell_hooks.deck_stats_will_render_content) == 1
     # Qt Anki loads the same add-on folder; its gui_hooks have no such hook
     assert not deck_stats.install(object(), lambda: None, [])
+
+
+def test_an_unbalanced_search_cant_escape_to_other_decks(languages):
+    col, _ids, coverage = languages
+    assert stats(col, coverage, "deck:Other) OR (deck:Other") == ""
+
+
+def test_a_failing_language_is_skipped_and_stays_installed(languages):
+    col, _ids, coverage = languages
+
+    class Hook(list):
+        pass
+
+    hooks = type("GuiHooks", (), {"deck_stats_will_render_content": Hook()})
+
+    def broken():
+        raise RuntimeError("collection busy")
+
+    known = [
+        deck_stats.Language("Chinese Frontier", "chineseFrontier", broken),
+        deck_stats.Language(
+            "French Frontier", "frenchFrontier", lambda: coverage["frenchFrontier"]
+        ),
+    ]
+    deck_stats.install(hooks, lambda: col, known)
+    content = type("Content", (), {"search": "", "sections": []})()
+    for render in hooks.deck_stats_will_render_content:
+        render(content)
+    assert len(content.sections) == 1 and "CEFR level" in content.sections[0]

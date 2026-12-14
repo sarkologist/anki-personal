@@ -10,6 +10,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
     import { pageTheme } from "$lib/sveltelib/theme";
 
     import AddonSection from "./AddonSection.svelte";
+    import { latestOnly, sectionsFrom } from "./addon-sections";
     import RangeBox from "./RangeBox.svelte";
     import WithGraphData from "./WithGraphData.svelte";
 
@@ -28,23 +29,16 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
     }
 
     /** Add-ons' HTML for the search, below the graphs (the shell's
-     * `deck_stats_will_render_content`; Qt answers false). */
+     * `deck_stats_will_render_content`; Qt answers false). Bridge commands
+     * run one at a time, so only one request is out, for the latest search,
+     * and a click on a graph (`browserSearch`) waits behind at most that. */
     let addonSections: string[] = [];
-    let addonRequest = 0;
-    $: loadAddonSections($search);
-
-    function loadAddonSections(search: string): void {
-        if (!bridgeCommandsAvailable()) {
-            return;
-        }
-        const request = ++addonRequest;
-        bridgeCommand<unknown>(`statsAddonSections:${search}`, (sections) => {
-            if (request === addonRequest) {
-                addonSections = Array.isArray(sections)
-                    ? sections.filter((s): s is string => typeof s === "string")
-                    : [];
-            }
-        });
+    const askAddonSections = latestOnly<string, unknown>(
+        (search, done) => bridgeCommand(`statsAddonSections:${search}`, done),
+        (answer) => (addonSections = sectionsFrom(answer)),
+    );
+    $: if (bridgeCommandsAvailable()) {
+        askAddonSections($search);
     }
 </script>
 
