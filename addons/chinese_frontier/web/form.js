@@ -13,6 +13,9 @@
     // Fields that take a "label" prop show it in a row beside the control.
     const LABELLED = new Set(["input", "select", "checklist", "list", "readonly", "textarea"]);
     let submit = "";
+    // set once Enter submits, until the next render: the panel closes
+    // through the host, so a held or repeated Enter mustn't send it twice
+    let submitted = false;
     let ids = 0;
 
     function post(message) {
@@ -430,7 +433,12 @@
     // (its "activate" action); Shift+Enter starts a new line in a textarea.
     function entersSubmit(event) {
         const target = event.target;
-        if (!submit || event.isComposing || !(target instanceof Element)) {
+        // WebKit sends the Enter that commits an input method's text after
+        // compositionend, as keyCode 229
+        if (
+            !submit || submitted || event.repeat || event.isComposing || event.keyCode === 229
+            || !(target instanceof Element)
+        ) {
             return false;
         }
         if (target.closest("button, [role=listbox]")) {
@@ -443,6 +451,7 @@
         if (message.type === "render") {
             fields.clear();
             submit = message.spec.submit || "";
+            submitted = false;
             root.replaceChildren(...message.spec.body.map(build));
             if (submit) {
                 focusFirstField();
@@ -462,6 +471,7 @@
             post({ type: "close" });
         } else if (event.key === "Enter" && entersSubmit(event)) {
             event.preventDefault();
+            submitted = true;
             act(submit);
         }
     });

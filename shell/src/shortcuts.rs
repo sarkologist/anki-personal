@@ -252,9 +252,17 @@ impl AddonKeys {
 }
 
 /// A Qt key sequence (Qt's Ctrl is Cmd on macOS, its Meta is Ctrl) as the
-/// page reports the combo; None for a multi-chord sequence.
+/// page reports the combo; None for a multi-chord sequence, and for Shift
+/// with a key other than a letter, which the page reports as the shifted
+/// character.
 pub fn from_qt(keys: &str) -> Option<String> {
-    crate::menus::qt_chord(keys).map(|chord| normalize(&chord))
+    let chord = crate::menus::qt_chord(keys)?;
+    let (mods, key) = chord.rsplit_once('+').unwrap_or(("", &chord));
+    let symbol = key.chars().count() == 1 && !key.chars().all(|c| c.is_ascii_alphabetic());
+    if symbol && mods.split('+').any(|m| m == "Shift") {
+        return None;
+    }
+    Some(normalize(&chord))
 }
 
 /// The answer keys the old Anki uses, if they differ from 1-4: the hjkl
@@ -446,6 +454,10 @@ mod test {
         assert_eq!(from_qt("Ctrl+Alt+E").as_deref(), Some("Cmd+Alt+e"));
         assert_eq!(from_qt("Meta+K").as_deref(), Some("Ctrl+k"));
         assert_eq!(from_qt("Ctrl+X, Ctrl+C"), None);
+        // the page reports Shift+; as ":", which Qt's sequence doesn't say
+        assert_eq!(from_qt("Shift+;"), None);
+        assert_eq!(from_qt("Shift+1"), None);
+        assert_eq!(from_qt("*").as_deref(), Some("*"));
     }
 
     #[test]
