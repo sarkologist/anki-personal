@@ -161,8 +161,8 @@ per collection; concurrent unsynced writers cannot share an admission reservatio
 
 During review, right-click a generated card and choose **Fix this sentence...**,
 or press `x` (the key opens whichever language's fix the card has, in Chinese, French
-or English). The dialog starts in its first field, and Enter submits it (Shift+Enter
-starts a new line in the note). Tick what's wrong, list words to avoid, give the word you answered (the new
+or English). The dialog starts in its first field, and Enter in a text field submits it
+(Shift+Enter starts a new line in the note). Tick what's wrong, list words to avoid, give the word you answered (the new
 sentence must rule it out), or add a note; leave it all blank for a plain reroll. The
 feedback stays in the note's `Source` metadata: the writer must fix it, the reviewer
 rejects sentences that repeat it, avoided words and rejected sentences are refused in

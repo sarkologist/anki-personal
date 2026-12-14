@@ -429,22 +429,18 @@
         }
     }
 
-    // Enter on a focused button clicks it, and a list's Enter is its own
-    // (its "activate" action); Shift+Enter starts a new line in a textarea.
+    // Only Enter in a text field submits, so a stray Enter on a checkbox
+    // can't send a blank form; Shift+Enter starts a new line in a textarea.
     function entersSubmit(event) {
         const target = event.target;
         // WebKit sends the Enter that commits an input method's text after
         // compositionend, as keyCode 229
-        if (
-            !submit || submitted || event.repeat || event.isComposing || event.keyCode === 229
-            || !(target instanceof Element)
-        ) {
+        if (!submit || submitted || event.repeat || event.isComposing || event.keyCode === 229) {
             return false;
         }
-        if (target.closest("button, [role=listbox]")) {
-            return false;
-        }
-        return !(target.tagName === "TEXTAREA" && event.shiftKey);
+        const text = (target instanceof HTMLInputElement && target.type === "text")
+            || target instanceof HTMLTextAreaElement;
+        return text && !target.readOnly && !(target.tagName === "TEXTAREA" && event.shiftKey);
     }
 
     function receive(message) {
