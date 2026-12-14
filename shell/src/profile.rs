@@ -250,7 +250,7 @@ impl std::fmt::Display for OpenError {
             ),
             OpenError::InUse(holder) => write!(
                 f,
-                "{holder} already has this profile open. Quit it first, then try again."
+                "{holder} already has this profile open. Close it there first, then try again."
             ),
             OpenError::Other(msg) => f.write_str(msg),
         }
@@ -427,7 +427,10 @@ mod test {
             let mut status = None;
             let mut line = String::new();
             while status.is_none() && stdout.read_line(&mut line).unwrap() > 0 {
-                status = line.trim().strip_prefix("HOLD:").map(str::to_string);
+                // single-threaded, libtest puts the test's name on the same line
+                status = line
+                    .split_once("HOLD:")
+                    .map(|(_, status)| status.trim().to_string());
                 line.clear();
             }
             // drain the rest, so the child's test harness can finish

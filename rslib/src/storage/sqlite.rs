@@ -5,7 +5,9 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt::Display;
+use std::fs::File;
 use std::hash::Hasher;
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -48,6 +50,9 @@ fn unicase_compare(s1: &str, s2: &str) -> Ordering {
 pub struct SqliteStorage {
     // currently crate-visible for dbproxy
     pub(crate) db: Connection,
+    /// The collection file, for backups to read: see [Self::file_contents].
+    /// Declared after `db`, so it's closed after the connection.
+    file: Option<File>,
 }
 
 fn open_or_create_collection_db(path: &Path) -> Result<Connection> {
@@ -531,7 +536,9 @@ impl SqliteStorage {
             )?;
         }
 
-        let storage = Self { db };
+        // none for an in-memory collection
+        let file = File::open(path).ok();
+        let storage = Self { db, file };
 
         if create || upgrade {
             storage.upgrade_to_latest_schema(ver, server)?;
@@ -583,12 +590,16 @@ impl SqliteStorage {
             })
     }
 
-    /// The database file's bytes, read through this connection. SQLite's
-    /// lock is a POSIX lock, which belongs to the process, not to a
-    /// descriptor: opening the file separately and closing it would release
-    /// the lock, and let another process open and write the collection too.
-    pub(crate) fn file_contents(&mut self) -> Result<Vec<u8>> {
-        Ok(self.db.serialize(rusqlite::MAIN_DB)?.to_vec())
+    /// The database file's bytes, after a [Self::checkpoint]. They're read
+    /// through a descriptor opened with the collection and kept until it
+    /// closes: SQLite's lock is a POSIX lock, which belongs to the process,
+    /// so closing any descriptor of the file would release it, and let
+    /// another process open and write the collection too.
+    pub(crate) fn file_contents(&self) -> Result<Vec<u8>> {
+        let file = self.file.as_ref().or_invalid("no collection file")?;
+        let mut data = vec![0; file.metadata()?.len() as usize];
+        file.read_exact_at(&mut data, 0)?;
+        Ok(data)
     }
 
     // Standard transaction start/stop
