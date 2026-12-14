@@ -36,6 +36,9 @@ const PANEL_PREFIX: &str = "addon-panel-";
 const LOG_WINDOW: &str = "addon-log";
 /// How long the shell waits for add-ons while drawing a page or a menu.
 const RENDER_TIMEOUT: Duration = Duration::from_millis(400);
+/// ... for the Stats window's sections, which add-ons work out from the
+/// page's search; the page shows them when they come.
+const STATS_TIMEOUT: Duration = Duration::from_secs(2);
 /// ... for a panel's message, which the add-on handles, and for a main
 /// window page's unknown command, which holds up the page's later ones.
 const MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -153,6 +156,20 @@ pub fn register(ui: &Arc<Ui>) {
                     RENDER_TIMEOUT,
                 )
                 .map_or(Value::Null, |out| out["stats"].clone())
+        });
+    // the Stats window's sections, for the page's search
+    let u = ui.clone();
+    ui.shell
+        .bridge
+        .register("statsAddonSections", move |_, label, search| {
+            if label != main_window::STATS {
+                return json!([]);
+            }
+            stats_sections(u.plugins.host.event(
+                "deck_stats_will_render_content",
+                json!({"search": search}),
+                STATS_TIMEOUT,
+            ))
         });
     // the shell's own operations (answering, undo, AnkiConnect, ...)
     let host = ui.plugins.host.clone();
@@ -511,4 +528,31 @@ pub fn show_log(ui: &Arc<Ui>) {
         WebviewKind::Dialog,
         crate::app::Content::Html(html),
     );
+}
+
+/// The add-ons' sections for the Stats window, from the host's answer to
+/// `deck_stats_will_render_content`: HTML strings only.
+fn stats_sections(reply: Option<Value>) -> Value {
+    let sections = reply
+        .as_ref()
+        .and_then(|out| out["sections"].as_array())
+        .map(|sections| sections.iter().filter(|s| s.is_string()).cloned().collect())
+        .unwrap_or_default();
+    Value::Array(sections)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stats_page_gets_only_the_add_ons_html() {
+        assert_eq!(
+            stats_sections(Some(json!({"sections": ["<b>a</b>", 3, null, "<i>b</i>"]}))),
+            json!(["<b>a</b>", "<i>b</i>"])
+        );
+        // no host, a failed or late one, or an answer without sections
+        assert_eq!(stats_sections(None), json!([]));
+        assert_eq!(stats_sections(Some(json!({"stats": "x"}))), json!([]));
+    }
 }

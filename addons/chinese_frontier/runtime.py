@@ -19,7 +19,7 @@ from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QAction, QTimer, qconnect
 from aqt.utils import showInfo, tooltip
 
-from . import categories, fix_key, panels
+from . import categories, deck_stats, fix_key, panels
 from .attention import EDIT, STALLED, Attention, rejections
 from .attention_ui import AttentionNotice
 from .collection import (
@@ -1057,5 +1057,14 @@ def install() -> None:
         lambda _reviewer, _card, _ease: controller.schedule_next()
     )
     gui_hooks.state_did_change.append(lambda _new, _old: controller.schedule_next())
+    deck_stats.install(
+        gui_hooks,
+        lambda: mw.col,
+        [
+            deck_stats.Language(
+                "Chinese Frontier", SETTINGS_KEY, lambda: controller.coverage
+            )
+        ],
+    )
     if mw.col:
         controller.opened()

@@ -118,6 +118,9 @@ PROBE = textwrap.dedent(
 
     gui_hooks.webview_did_receive_js_message.append(message)
     mw.addonManager.setWebExports(__name__, r"web/.*")
+    gui_hooks.deck_stats_will_render_content.append(
+        lambda content: content.sections.append(f"<b>{content.search}</b>")
+    )
     """
 )
 
@@ -330,6 +333,14 @@ def test_the_deck_browser_gets_the_add_ons_html(host):
     assert shell.event("deck_browser_will_render_content") == (
         remote.OK,
         {"stats": "<b>probe</b>"},
+    )
+
+
+def test_the_stats_page_gets_the_add_ons_sections_for_its_search(host):
+    shell, _proc, _probe = host
+    assert shell.event("deck_stats_will_render_content", search="deck:current") == (
+        remote.OK,
+        {"sections": ["<b>deck:current</b>"]},
     )
 
 

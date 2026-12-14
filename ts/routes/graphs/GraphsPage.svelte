@@ -3,12 +3,13 @@ Copyright: Ankitects Pty Ltd and contributors
 License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 -->
 <script lang="ts">
-    import { bridgeCommand } from "@tslib/bridgecommand";
+    import { bridgeCommand, bridgeCommandsAvailable } from "@tslib/bridgecommand";
     import type { Component } from "svelte";
     import { writable } from "svelte/store";
 
     import { pageTheme } from "$lib/sveltelib/theme";
 
+    import AddonSection from "./AddonSection.svelte";
     import RangeBox from "./RangeBox.svelte";
     import WithGraphData from "./WithGraphData.svelte";
 
@@ -24,6 +25,26 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
     function browserSearch(event: CustomEvent) {
         bridgeCommand(`browserSearch: ${$search} ${event.detail.query}`);
+    }
+
+    /** Add-ons' HTML for the search, below the graphs (the shell's
+     * `deck_stats_will_render_content`; Qt answers false). */
+    let addonSections: string[] = [];
+    let addonRequest = 0;
+    $: loadAddonSections($search);
+
+    function loadAddonSections(search: string): void {
+        if (!bridgeCommandsAvailable()) {
+            return;
+        }
+        const request = ++addonRequest;
+        bridgeCommand<unknown>(`statsAddonSections:${search}`, (sections) => {
+            if (request === addonRequest) {
+                addonSections = Array.isArray(sections)
+                    ? sections.filter((s): s is string => typeof s === "string")
+                    : [];
+            }
+        });
     }
 </script>
 
@@ -45,6 +66,10 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
                 />
             {/each}
         {/if}
+        {#each addonSections as html}
+            <!-- trusted: from the user's own add-ons, as the deck browser's -->
+            <AddonSection {html} />
+        {/each}
     </div>
     <div class="spacer"></div>
 </WithGraphData>

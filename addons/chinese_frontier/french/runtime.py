@@ -19,7 +19,7 @@ from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QAction, QTimer, qconnect
 from aqt.utils import tooltip
 
-from .. import categories, fix_key, panels
+from .. import categories, deck_stats, fix_key, panels
 from ..attention import EDIT, STALLED, Attention, rejections
 from ..attention_ui import AttentionNotice
 from ..collection import MAX_REPAIRS
@@ -1322,6 +1322,11 @@ def install() -> None:
     fix_key.register(controller.fix_action)
     gui_hooks.reviewer_did_answer_card.append(
         lambda *_args: mw.progress.single_shot(1500, controller.tick)
+    )
+    deck_stats.install(
+        gui_hooks,
+        lambda: mw.col,
+        [deck_stats.Language("French Frontier", SETTINGS, lambda: controller.coverage)],
     )
     if mw.col:
         controller.opened()
