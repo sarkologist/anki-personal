@@ -5,7 +5,9 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt::Display;
+use std::fs::File;
 use std::hash::Hasher;
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -48,6 +50,9 @@ fn unicase_compare(s1: &str, s2: &str) -> Ordering {
 pub struct SqliteStorage {
     // currently crate-visible for dbproxy
     pub(crate) db: Connection,
+    /// The collection file, for backups to read: see [Self::file_contents].
+    /// Declared after `db`, so it's closed after the connection.
+    file: Option<File>,
 }
 
 fn open_or_create_collection_db(path: &Path) -> Result<Connection> {
@@ -531,7 +536,9 @@ impl SqliteStorage {
             )?;
         }
 
-        let storage = Self { db };
+        // none for an in-memory collection
+        let file = File::open(path).ok();
+        let storage = Self { db, file };
 
         if create || upgrade {
             storage.upgrade_to_latest_schema(ver, server)?;
@@ -581,6 +588,18 @@ impl SqliteStorage {
                     Ok(())
                 }
             })
+    }
+
+    /// The database file's bytes, after a [Self::checkpoint]. They're read
+    /// through a descriptor opened with the collection and kept until it
+    /// closes: SQLite's lock is a POSIX lock, which belongs to the process,
+    /// so closing any descriptor of the file would release it, and let
+    /// another process open and write the collection too.
+    pub(crate) fn file_contents(&self) -> Result<Vec<u8>> {
+        let file = self.file.as_ref().or_invalid("no collection file")?;
+        let mut data = vec![0; file.metadata()?.len() as usize];
+        file.read_exact_at(&mut data, 0)?;
+        Ok(data)
     }
 
     // Standard transaction start/stop
@@ -678,6 +697,18 @@ mod test {
     use super::*;
     use crate::scheduler::answering::test::v3_test_collection;
     use crate::storage::card::ReviewOrderSubclause;
+    use crate::tests::open_fs_test_collection;
+    use crate::tests::NoteAdder;
+
+    #[test]
+    fn file_contents_are_the_checkpointed_file() -> Result<()> {
+        let (mut col, _dir) = open_fs_test_collection("col");
+        NoteAdder::basic(&mut col).add(&mut col);
+        col.storage.checkpoint()?;
+        let contents = col.storage.file_contents()?;
+        assert_eq!(contents, std::fs::read(&col.col_path)?);
+        Ok(())
+    }
 
     #[test]
     fn missing_memory_state_falls_back_to_sm2() -> Result<()> {
