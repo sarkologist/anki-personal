@@ -583,6 +583,14 @@ impl SqliteStorage {
             })
     }
 
+    /// The database file's bytes, read through this connection. SQLite's
+    /// lock is a POSIX lock, which belongs to the process, not to a
+    /// descriptor: opening the file separately and closing it would release
+    /// the lock, and let another process open and write the collection too.
+    pub(crate) fn file_contents(&mut self) -> Result<Vec<u8>> {
+        Ok(self.db.serialize(rusqlite::MAIN_DB)?.to_vec())
+    }
+
     // Standard transaction start/stop
     //////////////////////////////////////
 
@@ -678,6 +686,18 @@ mod test {
     use super::*;
     use crate::scheduler::answering::test::v3_test_collection;
     use crate::storage::card::ReviewOrderSubclause;
+    use crate::tests::open_fs_test_collection;
+    use crate::tests::NoteAdder;
+
+    #[test]
+    fn file_contents_are_the_checkpointed_file() -> Result<()> {
+        let (mut col, _dir) = open_fs_test_collection("col");
+        NoteAdder::basic(&mut col).add(&mut col);
+        col.storage.checkpoint()?;
+        let contents = col.storage.file_contents()?;
+        assert_eq!(contents, std::fs::read(&col.col_path)?);
+        Ok(())
+    }
 
     #[test]
     fn missing_memory_state_falls_back_to_sm2() -> Result<()> {

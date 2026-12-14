@@ -557,7 +557,7 @@ impl Ui {
                     self.save_settings();
                     String::new()
                 }
-                Err(err @ OpenError::Locked(_)) => format!("Can't open \"{name}\": {err}"),
+                Err(err @ (OpenError::Locked(_) | OpenError::InUse(_))) => format!("Can't open \"{name}\": {err}"),
                 Err(err) => format!("Opening \"{name}\" failed: {err}"),
             },
         };

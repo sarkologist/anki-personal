@@ -46,7 +46,13 @@ use crate::api::Api;
 use crate::bridge::Bridge;
 use crate::pages::Pages;
 use crate::profile::OpenError;
+use crate::profile::ProfileLock;
 use crate::profile::ProfilePaths;
+
+struct OpenProfile {
+    paths: ProfilePaths,
+    lock: ProfileLock,
+}
 
 /// Handles one of the `mediasrv` endpoints that depend on UI state:
 /// `(shell, webview label, request bytes) -> response bytes`.
@@ -104,7 +110,7 @@ pub struct Shell {
     pub addon_files: AddonFiles,
     /// Night mode, for the pages the protocol serves.
     pub night: theme::Night,
-    open: Mutex<Option<ProfilePaths>>,
+    open: Mutex<Option<OpenProfile>>,
     frontend: RwLock<HashMap<String, FrontendHandler>>,
 }
 
@@ -125,39 +131,44 @@ impl Shell {
 
     pub fn open_profile(&self, paths: ProfilePaths) -> Result<(), OpenError> {
         let mut open = self.open.lock().unwrap();
-        if open.as_ref() == Some(&paths) {
+        if open.as_ref().map(|o| &o.paths) == Some(&paths) {
             return Ok(());
         }
         if open.is_some() {
             return Err(OpenError::Other("another profile is open".into()));
         }
+        let lock = ProfileLock::acquire(&paths)?;
+        profile::check_not_open_elsewhere(&paths.collection())?;
         profile::open_collection(&self.api, &paths)?;
         tracing::info!(profile = paths.name, "collection open");
-        *open = Some(paths);
+        *open = Some(OpenProfile { paths, lock });
         Ok(())
     }
 
     /// Close the open profile's collection, with a quick check and backup.
     pub fn close_profile(&self) -> Option<profile::CloseReport> {
-        let paths = self.open.lock().unwrap().take()?;
+        let OpenProfile { paths, lock } = self.open.lock().unwrap().take()?;
         match profile::close_collection(&self.api, &paths) {
             Ok(report) => {
                 tracing::info!(?report, "collection closed");
+                drop(lock);
                 Some(report)
             }
             Err(err) => {
                 tracing::error!(%err, "closing collection failed");
+                // it may still be open: keep it from others until we exit
+                std::mem::forget(lock);
                 None
             }
         }
     }
 
     pub fn open_profile_paths(&self) -> Option<ProfilePaths> {
-        self.open.lock().unwrap().clone()
+        self.open.lock().unwrap().as_ref().map(|o| o.paths.clone())
     }
 
     pub fn media_folder(&self) -> Option<PathBuf> {
-        self.open.lock().unwrap().as_ref().map(ProfilePaths::media)
+        self.open.lock().unwrap().as_ref().map(|o| o.paths.media())
     }
 
     /// The periodic backup check; does nothing without an open profile.
