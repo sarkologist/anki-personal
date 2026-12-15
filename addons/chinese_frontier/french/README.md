@@ -234,6 +234,16 @@ errors count as failures. Audit cases replay a stored candidate through
 validation and the independent audit, and compare its verdict with the user's
 keep/suspend/repair label.
 
+Repair cases replay learner feedback: the case keeps the note's recorded
+complaints, and the runner attaches them to the target as the daily run does. A
+repair passes when its card also has a new sentence and every reported confusion
+was tested and does not fit the French, or is the other half of a contrast pair.
+A complaint is not a label for the old sentence's audit: learners also confuse
+words that the sentence already excludes ("ira" for "aille"). Repairs have their
+own row in the summary, so earlier baselines stay comparable. The knowledge
+snapshot leaves out the notes complained about, as the daily run does while a
+repair is pending; their cards now show the accepted repair.
+
     PYTHONPATH=out/pylib:pylib:out/qt out/pyenv/bin/python \
       tools/frontier_eval/run_french_eval.py --runs 3 --workers 4 \
       --knowledge-cache tools/frontier_eval/cache/knowledge.json
