@@ -20,6 +20,7 @@ from aqt.qt import QAction, QFileDialog, QInputDialog, QTimer, qconnect
 from aqt.utils import showInfo, showWarning, tooltip
 
 from .. import fix_key, panels
+from ..core import FEEDBACK_REASONS
 from ..panels import field
 from ..providers import (
     CALL_BUDGET,
@@ -28,6 +29,7 @@ from ..providers import (
     CliGenerator,
     GenerationStopped,
 )
+from ..split import REASON
 from .book import Book, read_epub
 from .cards import parse
 from .collection import (
@@ -44,14 +46,15 @@ from .collection import (
     record_failure,
     record_feedback,
     repair_job,
-    settings,
+    repairs_made,
 )
 from .generation import Failed, Repaired, repair
 
 MODULE = __name__.split(".")[0]
 FOLDER = Path(__file__).resolve().parents[1] / "user_files"
 DEFAULT_CALLS_PER_DAY = 20
-# A repair is up to three calls: writer, one writer retry, reviewer.
+# A repair is up to three calls: writer, one writer retry, reviewer. A split
+# adds one review for each further card; the day's budget still caps it.
 CALLS_PER_REPAIR = 3
 RETRY_SECONDS = 30 * 60
 
@@ -157,9 +160,7 @@ class Controller:
         note = mw.col.get_note(NoteId(note_id))
         parsed = parse(dict(note.items()))
         term = parsed.candidate.headword if parsed else "it"
-        repairs = len(
-            settings(mw.col)["notes"].get(str(note_id), {}).get("feedback", [])
-        )
+        repairs = repairs_made(mw.col, note_id)
         body = [
             field(
                 "text",
@@ -172,10 +173,12 @@ class Controller:
                 field(
                     "text",
                     text=f"This card has been repaired {repairs} times. It will now "
-                    f"be tagged {MANUAL_TAG} for you to edit instead.",
+                    f"be tagged {MANUAL_TAG} for you to edit instead, unless you "
+                    "split it.",
                 )
             )
         body += [
+            field("checkbox", "split", label=FEEDBACK_REASONS[REASON]),
             field(
                 "input",
                 "answered",
@@ -203,12 +206,15 @@ class Controller:
                     note_id,
                     answered=str(values.get("answered") or ""),
                     note=str(values.get("note") or ""),
+                    split=values.get("split") is True,
                 )
 
         panel = panels.open_panel("Fix this sentence", message, width=520, height=420)
         panel.render(*body, submit="ok")
 
-    def submit_feedback(self, note_id: int, *, answered: str, note: str) -> None:
+    def submit_feedback(
+        self, note_id: int, *, answered: str, note: str, split: bool = False
+    ) -> None:
         def done(result: Any) -> None:
             if result.handed_over:
                 tooltip(f"Tagged {MANUAL_TAG} for you to edit.")
@@ -219,7 +225,9 @@ class Controller:
 
         CollectionOp(
             parent=mw,
-            op=lambda col: record_feedback(col, note_id, answered=answered, note=note),
+            op=lambda col: record_feedback(
+                col, note_id, answered=answered, note=note, split=split
+            ),
         ).success(done).failure(lambda exc: showWarning(str(exc))).run_in_background(
             initiator=self
         )
@@ -383,7 +391,8 @@ class Controller:
             CollectionOp(
                 parent=mw,
                 op=lambda col: Saved(
-                    apply_repair(col, job, result.candidate, result.title)
+                    apply_repair(col, job, result.candidate, result.title, result.more),
+                    len(result.more),
                 ),
             ).success(lambda saved: self.repaired(job, saved)).failure(
                 lambda exc: self.settled(job.note_id, exc)
@@ -403,7 +412,8 @@ class Controller:
     def repaired(self, job: Job, saved: Saved) -> None:
         # A stale repair (the note or its feedback changed) wrote nothing.
         if saved.applied:
-            tooltip(f"Repaired the card for {job.candidate.headword}.")
+            others = f" and split off {saved.added} more" if saved.added else ""
+            tooltip(f"Repaired the card for {job.candidate.headword}{others}.")
         self.settled()
 
     def failed(self, job: Job, outcome: Any) -> None:
@@ -415,7 +425,8 @@ class Controller:
 class Saved:
     """apply_repair's result as a CollectionOp result: it needs `changes`."""
 
-    def __init__(self, changes: OpChanges | None) -> None:
+    def __init__(self, changes: OpChanges | None, added: int = 0) -> None:
+        self.added = added
         self.applied = changes is not None
         self.changes = changes or OpChanges()
 

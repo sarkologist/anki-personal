@@ -19,8 +19,8 @@ from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QAction, QTimer, qconnect
 from aqt.utils import showInfo, tooltip
 
-from . import categories, deck_stats, fix_key, panels
-from .attention import EDIT, STALLED, Attention, rejections
+from . import categories, deck_stats, fix_key, panels, split
+from .attention import EDIT, SPLIT, STALLED, Attention, rejections
 from .attention_ui import AttentionNotice
 from .collection import (
     HOLD_TAG,
@@ -53,6 +53,7 @@ from .diagnostics import Diagnostics
 from .generation import GenerationResult, generate
 from .lexicon import Lexicon
 from .panels import Panel, field
+from .parts import CHINESE, STORE, drop_part
 from .preparation import buffer_size, preparation_needed, previous_lessons, read_lesson
 from .providers import (
     CALL_BUDGET,
@@ -77,6 +78,8 @@ def resolve_attention(col: Any, item: Attention) -> OpChanges:
         return dismiss_handover(col, item.note_id)
     if item.kind == STALLED:
         return cancel_fix(col, item.card_id)
+    if item.kind == SPLIT:
+        return drop_part(col, STORE, item.key)
     return release_hold(col, item.note_id)
 
 
@@ -267,6 +270,17 @@ class Controller:
             return
         epoch = self.epoch
         config = self.config()
+        if split.plan_in_background(
+            CHINESE,
+            config,
+            self.stop,
+            self.observe,
+            lambda: self.split_planned(epoch),
+            calls=calls_left(vars(self.state), config),
+        ):
+            self.busy = True
+            self.status = "Splitting a card…"
+            return
         if not force and categories.classify_in_background(
             config, self.stop, self.observe, lambda: self.classified(epoch)
         ):
@@ -278,6 +292,11 @@ class Controller:
             op=lambda col: snapshot(col, settings, config),
             success=lambda result: self.scanned(result, settings, config, epoch),
         ).failure(lambda exc: self.failed(exc, epoch)).run_in_background()
+
+    def split_planned(self, epoch: int) -> None:
+        if self.valid(epoch):
+            self.busy = False
+            self.tick(force=True)
 
     def classified(self, epoch: int) -> None:
         if self.valid(epoch):
@@ -372,6 +391,7 @@ class Controller:
         for source in current.sources:
             if (
                 source.key in prepared_keys
+                or source.key in current.splitting
                 or source.word in words
                 or not self.state.can_try(source.key, version)
             ):
@@ -695,7 +715,8 @@ class Controller:
                 field(
                     "text",
                     text=f"This sentence has been replaced {repairs} times. It will "
-                    "now be tagged chinese-frontier::manual for you to edit instead.",
+                    "now be tagged chinese-frontier::manual for you to edit "
+                    "instead, unless you split it.",
                 )
             )
         if fix is not None:

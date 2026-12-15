@@ -180,6 +180,9 @@ preserve card IDs/history/scheduling, reject concurrent edits, and consume no ne
 slot because this implementation keeps exactly one card per note. Originals never
 enter the repair queue. Native operations are grouped for undo.
 
+**Split into several cards**, ticked or asked for in the note, works as in Chinese
+(see its README). A part is a meaning of a word, or one verb form to produce.
+
 Your own French cloze cards in the French deck tree (not leeches or
 `french-frontier::exclude`) also offer **Fix this sentence...** when the reviewed
 ordinal hides one word. Choose the lemma it tests (the word's dictionary readings,

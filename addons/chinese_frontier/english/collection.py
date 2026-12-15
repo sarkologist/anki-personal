@@ -13,12 +13,14 @@ import copy
 import re
 import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from anki.cards import CardId
 from anki.collection import Collection, OpChanges
 from anki.consts import QUEUE_TYPE_SUSPENDED
+from anki.decks import DeckId
 from anki.notes import Note, NoteId
 
 from .book import Book
@@ -111,12 +113,29 @@ class FeedbackResult:
     handed_over: bool
 
 
+def _made(record: dict[str, Any]) -> int:
+    """Feedback since the card was last split: the split began a new one."""
+    entries = record.get("feedback", [])
+    done = [i for i, e in enumerate(entries) if e.get("repaired", {}).get("added")]
+    return len(entries) - (done[-1] + 1 if done else 0)
+
+
+def repairs_made(col: Collection, note_id: int) -> int:
+    return _made(settings(col)["notes"].get(str(note_id), {}))
+
+
 def record_feedback(
-    col: Collection, note_id: int, *, answered: str = "", note: str = ""
+    col: Collection,
+    note_id: int,
+    *,
+    answered: str = "",
+    note: str = "",
+    split: bool = False,
 ) -> FeedbackResult:
     """Keep the learner's complaint and hold the note until a repair fixes it.
 
-    A blank complaint still asks for a different card."""
+    A blank complaint still asks for a different card; `split` asks for
+    several, also when plain repairs have run out."""
     target = col.get_note(NoteId(note_id))
     if not is_frontier(target):
         raise ValueError("Only English Frontier notes can be repaired")
@@ -130,13 +149,14 @@ def record_feedback(
     data = settings(col)
     record = data["notes"].setdefault(str(note_id), {})
     entries = record.setdefault("feedback", [])
-    handed_over = len(entries) >= MAX_REPAIRS or parsed is None
+    handed_over = (_made(record) >= MAX_REPAIRS and not split) or parsed is None
     entries.append(
         {
             "answered": answered[:200],
             "note": note.strip()[:500],
             "passage": parsed.candidate.passage if parsed else "",
             "at": int(time.time()),
+            **({"split": True} if split else {}),
         }
     )
     record.pop("attempts", None)
@@ -268,12 +288,25 @@ def _chapter_tag(name: str) -> str | None:
     return None
 
 
+def _move_chapter(tags: list[str], book_tag: str, old: str, new: str) -> list[str]:
+    """The tags with the book's chapter tag changed, if the note has one."""
+    before, after = _chapter_tag(old), _chapter_tag(new)
+    if not (book_tag and before and after):
+        return tags
+    return [f"{book_tag}::{after}" if t == f"{book_tag}::{before}" else t for t in tags]
+
+
 def apply_repair(
-    col: Collection, job: Job, candidate: Candidate, title: str
+    col: Collection,
+    job: Job,
+    candidate: Candidate,
+    title: str,
+    more: Sequence[tuple[Candidate, str]] = (),
 ) -> OpChanges | None:
     """Rewrite the note in place, keeping its ids and scheduling, and release it.
 
-    None when the note changed since the job was made."""
+    The other cards of a split become new notes beside it. None when the note
+    changed since the job was made."""
     current = _current(col, job)
     if current is None:
         return None
@@ -282,14 +315,23 @@ def apply_repair(
     for name, value in render(candidate, label=job.label, title=title).items():
         note[name] = value
     book_tag = data["books"].get(job.book, {}).get("tag", "")
-    old, new = _chapter_tag(job.candidate.chapter), _chapter_tag(candidate.chapter)
-    if book_tag and old and new and f"{book_tag}::{old}" in note.tags:
-        note.tags = [
-            f"{book_tag}::{new}" if t == f"{book_tag}::{old}" else t for t in note.tags
-        ]
+    chapter = job.candidate.chapter
+    own = {t.casefold() for t in (HOLD_TAG, MANUAL_TAG, "leech")}
+    shared = [t for t in note.tags if t.casefold() not in own]
+    note.tags = _move_chapter(note.tags, book_tag, chapter, candidate.chapter)
+    first = min(note.cards(), key=lambda card: card.ord)
+    added = []
+    for other, other_title in more:
+        extra = col.new_note(note.note_type())
+        for name, value in render(other, label=job.label, title=other_title).items():
+            extra[name] = value
+        extra.tags = _move_chapter(shared, book_tag, chapter, other.chapter)
+        col.add_note(extra, DeckId(first.odid or first.did))
+        added.append(int(extra.id))
     record["feedback"][-1]["repaired"] = {
         "passage": candidate.passage,
         "at": int(time.time()),
+        **({"added": added} if added else {}),
     }
     record.pop("attempts", None)
     record.pop("lessons", None)

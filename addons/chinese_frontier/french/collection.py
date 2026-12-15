@@ -16,7 +16,7 @@ from anki.collection import Collection, OpChanges
 from anki.decks import DeckId
 from anki.notes import NoteId
 
-from .. import categories
+from .. import categories, split
 from ..attention import EDIT, REJECTED, REJECTIONS, STALLED, STUCK, Attention
 from ..collection import (
     MAX_REPAIRS,
@@ -32,6 +32,7 @@ from ..collection import (
     _release,
     _save_feedback,
     _scheduling,
+    hands_over,
 )
 from ..collection import (
     dismiss_handover as _dismiss_handover,
@@ -50,6 +51,7 @@ from ..core import (
     plain_text,
     successful_days,
 )
+from ..parts import rejected_parts, remove_part, waiting_parts
 from .core import (
     EVIDENCE_POLICY,
     KEY_TAG,
@@ -63,6 +65,16 @@ from .core import (
 )
 from .generation import Draft
 from .lexicon import Lexicon, normalize, tokens
+from .parts import (
+    FIXES,
+    REPAIR_TAG,
+    RESTORED_TAG,
+    STORE,
+    _entry,
+    is_split_target,
+    part_targets,
+    replaced_words,
+)
 
 SETTINGS = "frenchFrontier"
 FIELDS = (
@@ -96,7 +108,6 @@ def json_field(value: str) -> dict[str, Any]:
         return {}
 
 
-REPAIR_TAG = "french-frontier::repair"
 # The learner rejected the sentence, so its cards stay suspended until the repair lands.
 HOLD_TAG = "french-frontier::held"
 # The learner hands over a note that kept failing repair; automation leaves it alone.
@@ -314,21 +325,17 @@ def request_repair(col: Collection, note_id: int) -> OpChanges:
     return col.update_note(note)
 
 
+# What a repaired note keeps besides its new sentence.
+KEPT_METADATA = ("feedback", "adopted", "split", "folded_at", "waiting")
+
+
 def repair_count(note: Any) -> int:
-    entries = json_field(note["Source"]).get("feedback", [])
-    return len(entries) if isinstance(entries, list) else 0
+    return split.repairs_since_split(json_field(note["Source"]))
 
 
 def confusions(data: dict[str, Any]) -> tuple[str, ...]:
     """Words the learner said they confuse with the target, oldest first."""
-    entries = data.get("feedback", [])
-    return tuple(
-        dict.fromkeys(
-            str(e["answered"])
-            for e in (entries if isinstance(entries, list) else [])
-            if isinstance(e, dict) and e.get("answered")
-        )
-    )
+    return tuple(dict.fromkeys(split.answers(data)))
 
 
 def _other_words(words: Any, answer: AbstractSet[str]) -> list[str]:
@@ -373,7 +380,7 @@ def record_feedback(
         )
     if answered and len(tokens(answered)) != 1:
         raise ValueError("Enter one other French word you confuse it with")
-    handed_over = repair_count(target) >= MAX_REPAIRS
+    handed_over = hands_over(target, reasons)
     candidate = data.get("candidate")
     sentence = (
         str(candidate.get("sentence", ""))
@@ -382,6 +389,10 @@ def record_feedback(
     )
     entries = data.get("feedback")
     entries = entries if isinstance(entries, list) else []
+    data.pop("handed_over", None)
+    if REPAIR_TAG not in target.tags:
+        # Feedback an earlier repair answered no longer asks for a split.
+        split.settle(data, split.DECLINED)
     entries.append(
         {
             "reasons": list(reasons),
@@ -391,11 +402,12 @@ def record_feedback(
             "sentence": " ".join(sentence.split()),
             "rejected": True,
             **learnt,
+            **({} if handed_over else split.entry_state(reasons, note)),
         }
     )
     data["feedback"] = entries
     target["Source"] = html.escape(json.dumps(data, ensure_ascii=False))
-    tags = [t for t in target.tags if t != REPAIR_TAG]
+    tags = [t for t in target.tags if t not in (REPAIR_TAG, MANUAL_TAG)]
     tags.append(MANUAL_TAG if handed_over else REPAIR_TAG)
     tags.extend(
         categories.feedback_tags(FEEDBACK_TAG, entries[-1], categories.known_keys(col))
@@ -409,10 +421,8 @@ def record_feedback(
 
 # Fixing the learner's own cloze cards: the card is suspended and a new French
 # Frontier note, written to the learner's feedback, takes over its schedule.
-FIXES = "frenchFrontierFixes"
 PENDING_TAG = "french-frontier::fix-pending"
 ADOPTED_TAG = "french-frontier::adopted"
-RESTORED_TAG = "french-frontier::restored"
 # A fixed card tests the meaning the learner gave, not a dictionary sense.
 LEARNER_SENSE = "learner card"
 
@@ -492,13 +502,6 @@ def fix_readings(lexicon: Lexicon, answer: str) -> list[tuple[str, str]]:
     """Lemmas the answer can be, most frequent first."""
     forms = sorted(lexicon.analyses(answer), key=lambda f: -f.frequency)
     return list(dict.fromkeys((f.lemma, f.pos) for f in forms))
-
-
-def _entry(lexicon: Lexicon, lemma: str, pos: str) -> tuple[int, float]:
-    for entry in lexicon.entries:
-        if (entry.lemma, entry.pos) == (lemma, pos):
-            return entry.level, entry.frequency
-    return 0, max((f.frequency for f in lexicon.lemmas[(lemma, pos)]), default=0)
 
 
 @dataclass
@@ -589,6 +592,7 @@ def request_fix(
             "sentence": fix.sentence,
             "rejected": True,
             **learnt,
+            **split.entry_state(reasons, note),
         }
     )
     record.update(
@@ -804,6 +808,8 @@ def needs_attention(
                 )
                 else "No repair can run for this note"
             )
+        elif unplanned := split.problem("French", f"note:{nid}"):
+            reason = unplanned
         elif attempts >= REJECTIONS:
             reason = f"Rejected {attempts} times in a row: {last}"
             items.append(Attention(REJECTED, card_id, nid, word, reason))
@@ -812,13 +818,13 @@ def needs_attention(
             continue
         items.append(Attention(STUCK, card_id, nid, word, reason))
     for fix in pending_fixes(col):
-        if fix.problem:
+        if problem := fix.problem or split.problem("French", f"fix:{fix.card_id}"):
             note_id = col.db.scalar("select nid from cards where id=?", fix.card_id)
-            reason = "The fix of your card is stalled: " + fix.problem
+            reason = "The fix of your card is stalled: " + problem
             items.append(
                 Attention(STALLED, fix.card_id, note_id or 0, fix.lemma, reason)
             )
-    return items
+    return items + rejected_parts(col, STORE, rejections, REJECTIONS)
 
 
 QUESTION_QUE = re.compile(r"(?:\bqu['’ʼ‘]\s*)?\best-ce\s+(?:que\b|qu['’ʼ‘])", re.I)
@@ -923,6 +929,10 @@ class Snapshot:
     fixes: dict[str, tuple[int, str, Target]] = field(default_factory=dict)
     # When the scan began; holds placed later are not yet known to it.
     taken_at: float = 0.0
+    # Waiting parts of split cards, by key.
+    splits: dict[str, Target] = field(default_factory=dict)
+    # Keys whose feedback may still split them: nothing is written for these.
+    splitting: set[str] = field(default_factory=set)
 
     @property
     def slots(self) -> int:
@@ -949,6 +959,7 @@ def snapshot(
     repairs = {}
     covered = set()
     covered_forms = set()
+    splitting = set()
     logs = {}
     for cid, stamp, ease in col.db.all(
         "select r.cid,r.id,r.ease from revlog r join cards c on c.id=r.cid "
@@ -973,8 +984,14 @@ def snapshot(
         if isinstance(adopted, dict):
             # The replaced learner card's history is this card's history too.
             card_logs = sorted(card_logs + logs.get(int(adopted.get("card_id", 0)), []))
+        # Before a split, the card may have tested another word.
+        folded_at = metadata.get("folded_at", 0)
+        card_logs = [log for log in card_logs if log[0] >= folded_at]
+        if REPAIR_TAG in tags.split() and split.undecided(metadata, f"note:{nid}"):
+            splitting.add(str(metadata.get("key", "")))
         if own and isinstance(metadata.get("target"), dict):
             target = metadata["target"]
+            represented |= replaced_words(metadata)
             represented.add((str(target.get("lemma", "")), str(target.get("pos", ""))))
             if (queue != -1 or HOLD_TAG in tags.split()) and not any(
                 t.casefold()
@@ -1143,6 +1160,15 @@ def snapshot(
                 fix_target,
             )
             represented.add((fix_target.lemma, fix_target.pos))
+            represented |= replaced_words(record)
+            if split.undecided(record, f"fix:{raw_id}"):
+                splitting.add(fix_target.key)
+    splits = {
+        key: target
+        for key, target in part_targets(col).items()
+        if key not in keys and key not in fixes
+    }
+    represented.update((t.lemma, t.pos) for t in splits.values())
     budgets = _read_budgets(col, decks, deck_id, [], timing.days_elapsed)[deck_id]
     return Snapshot(
         timing.days_elapsed,
@@ -1158,6 +1184,8 @@ def snapshot(
         lookahead_days(config),
         fixes,
         started,
+        splits,
+        splitting,
     )
 
 
@@ -1216,8 +1244,15 @@ def admit(
     rejected = {}
     undo = None
     fixes = dict(col.get_config(FIXES, {}))
+    waiting = waiting_parts(col, STORE)
     for draft in drafts:
         if draft.target.key in current.keys and not draft.repair_note:
+            continue
+        part = not (draft.repair_note or draft.fix_card) and (
+            is_split_target(draft.target) or draft.target.key in current.splits
+        )
+        if part and current.splits.get(draft.target.key) != draft.target:
+            # Dropped, or split again, since it was written.
             continue
         # A fix takes over the learner's card, so it needs no new-card slot.
         if capacity <= 0 and not (draft.repair_note or draft.fix_card):
@@ -1250,7 +1285,8 @@ def admit(
                 ):
                     raise ValidationError("Context evidence changed during generation")
             valid = validate(draft.candidate, draft.target, current.known, lexicon)
-            if not (draft.repair_note or draft.fix_card) and (
+            # The parts of a split card may share its word.
+            if not (draft.repair_note or draft.fix_card or part) and (
                 (
                     draft.target.kind == "vocabulary"
                     and (draft.target.lemma, draft.target.pos) in current.covered
@@ -1287,7 +1323,9 @@ def admit(
         if draft.repair_note:
             # A repair keeps the complaints and the learner card it replaced.
             old = json_field(note["Source"])
-            data.update({k: old[k] for k in ("feedback", "adopted") if old.get(k)})
+            data.update({k: old[k] for k in KEPT_METADATA if old.get(k)})
+        if part:
+            data["split"] = waiting[draft.target.key]["split"]
         record = fixes.get(str(draft.fix_card), {}) if draft.fix_card else {}
         if record:
             original = col.get_card(CardId(draft.fix_card))
@@ -1299,6 +1337,8 @@ def admit(
                 "sentence": str(record.get("sentence", "")),
             }
             data["feedback"] = record.get("feedback", [])
+            kept = ("split", "folded_at", "waiting")
+            data.update({k: record[k] for k in kept if k in record})
         audit = {**draft.audit, "status": "applied"}
         kind = card_kind(c.mode, draft.target.kind)
         values = {
@@ -1337,7 +1377,8 @@ def admit(
             note.tags.append("disambiguation")
         if record:
             known = categories.known_keys(col)
-            note.tags += [ADOPTED_TAG] + [
+            waits = [STORE.tag] if data.get("waiting") else []
+            note.tags += [ADOPTED_TAG, *waits] + [
                 tag
                 for entry in data["feedback"]
                 if isinstance(entry, dict)
@@ -1364,6 +1405,10 @@ def admit(
             current.fixes.pop(draft.target.key, None)
         elif len(note.cards()) != 1:
             raise ValueError("French proposal unexpectedly created extra cards")
+        if part:
+            del current.splits[draft.target.key]
+            remove_part(col, STORE, draft.target.key)
+            fixes = dict(col.get_config(FIXES, {}))
         added_cards += 0 if draft.repair_note or record else 1
         repaired_notes += 1 if draft.repair_note else 0
         admitted.append(int(note.id))

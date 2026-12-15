@@ -17,6 +17,8 @@ from .cards import Candidate, problems
 MAX_EXCERPTS = 40
 MAX_EXCERPT_CHARS = 40_000
 CONTEXT_PARAGRAPHS = 2
+# Cards a split may add beside the revised one.
+MAX_MORE = 3
 
 RULES = """\
 Each note makes two cloze cards from one passage of the book:
@@ -88,10 +90,11 @@ CANDIDATE_SCHEMA = {
 WRITER_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["verdict", "candidate", "competitors", "reason"],
+    "required": ["verdict", "candidate", "more", "competitors", "reason"],
     "properties": {
         "verdict": {"type": "string", "enum": ["revise", "drop"]},
         "candidate": CANDIDATE_SCHEMA,
+        "more": {"type": "array", "items": CANDIDATE_SCHEMA},
         "competitors": {"type": "array", "items": {"type": "string"}},
         "reason": {"type": "string"},
     },
@@ -129,6 +132,8 @@ class Repaired:
     candidate: Candidate
     title: str
     review: dict[str, Any]
+    # The other cards of a split, each with its chapter's title.
+    more: tuple[tuple[Candidate, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -150,8 +155,32 @@ def term_card(c: Candidate) -> str:
     )
 
 
-def reported(job: Any) -> list[str]:
-    return list(dict.fromkeys(e["answered"] for e in job.feedback if e.get("answered")))
+def reported(job: Any, candidate: Candidate | None = None) -> list[str]:
+    """Words the learner answered instead, except the card's own term: a split
+    may give the confused word its own card."""
+    own = {_bare(candidate.term), _bare(candidate.headword)} if candidate else set()
+    return [
+        word
+        for word in dict.fromkeys(
+            e["answered"] for e in job.feedback if e.get("answered")
+        )
+        if _bare(word) not in own
+    ]
+
+
+def _unanswered(job: Any) -> list[dict[str, Any]]:
+    """The feedback no repair has answered yet."""
+    done = [i for i, e in enumerate(job.feedback) if e.get("repaired")]
+    return list(job.feedback[done[-1] + 1 if done else 0 :])
+
+
+def may_split(job: Any) -> bool:
+    """Only a tick or a comment can ask for a split."""
+    return any(e.get("split") or e.get("note") for e in _unanswered(job))
+
+
+def must_split(job: Any) -> bool:
+    return any(e.get("split") for e in _unanswered(job))
 
 
 def _excerpts(book: Book, c: Candidate) -> list[Excerpt]:
@@ -212,6 +241,8 @@ def writer_prompt(job: Any, book: Book, problems_found: Sequence[str] = ()) -> s
             parts.append(f'answered "{entry["answered"]}" instead')
         if entry.get("note"):
             parts.append(f"said: {entry['note']}")
+        if entry.get("split"):
+            parts.append("asked to split the card into several")
         lines.append("- " + ("; ".join(parts) or "asked for a different card"))
     if words := reported(job):
         lines += [
@@ -232,8 +263,27 @@ def writer_prompt(job: Any, book: Book, problems_found: Sequence[str] = ()) -> s
         " competitors each answer you considered and how the card rules it"
         ' out. Reply "drop" only if no passage in the book can make the term'
         " card answerable without giving the term away; say why in reason.",
+        _split_rule(job),
     ]
     return "\n".join(lines)
+
+
+def _split_rule(job: Any) -> str:
+    if not may_split(job):
+        return "Leave more empty."
+    asked = (
+        "The learner asked to split this card, so more must hold at least one card."
+        if must_split(job)
+        else "Fill more only if the learner's comment asks for separate cards"
+        " or says the card tests several things at once; otherwise leave it empty."
+        " Never split because you would find it better."
+    )
+    return (
+        f"{asked} Each card in more (at most {MAX_MORE}) is a full card of its own"
+        " under all the rules above, with one target none of the others has, taken"
+        " from this card or from the learner's comment. candidate is the card"
+        " closest to the current one: it keeps that card's history."
+    )
 
 
 def reviewer_prompt(job: Any, candidate: Candidate, book: Book) -> str:
@@ -252,7 +302,7 @@ def reviewer_prompt(job: Any, candidate: Candidate, book: Book) -> str:
         _card_json(candidate),
         "",
     ]
-    words = reported(job)
+    words = reported(job, candidate)
     if words:
         lines += [
             "The learner answered "
@@ -308,33 +358,63 @@ def _rejection(
     return None
 
 
+def _placed(data: Any, book: Book) -> Candidate:
+    draft = Candidate.from_dict({**(data or {}), "chapter": "", "page": 0})
+    located = book.locate(draft.passage) if "[[" in draft.passage else None
+    return replace(draft, chapter=located[0], page=located[1]) if located else draft
+
+
+def _drafts(reply: dict[str, Any], job: Any, book: Book) -> list[Candidate]:
+    """The revised card, then the others when the feedback may ask for them."""
+    more = reply.get("more") if may_split(job) else None
+    more = more if isinstance(more, list) else []
+    return [_placed(data, book) for data in (reply.get("candidate"), *more)]
+
+
+def _found(drafts: list[Candidate], job: Any, book: Book) -> list[str]:
+    """What stops the drafts becoming cards; checked before any review."""
+    found = []
+    for draft in drafts:
+        name = f"{draft.headword}: " if len(drafts) > 1 else ""
+        found += [name + problem for problem in problems(draft, book)]
+    if len(drafts) > MAX_MORE + 1:
+        found.append(f"more holds over {MAX_MORE} cards")
+    if len({(_bare(d.headword), _bare(d.meaning)) for d in drafts}) < len(drafts):
+        found.append("two of the cards test the same thing")
+    if must_split(job) and len(drafts) == 1:
+        found.append("the learner asked for several cards; put the others in more")
+    return found
+
+
 def repair(generator: Generator, job: Any, book: Book) -> Repaired | Failed:
-    """One repair attempt: a writer call (plus one retry if its card fails the
-    mechanical checks) and a review call."""
+    """One repair attempt: a writer call (plus one retry if its cards fail the
+    mechanical checks) and a review call for each card. A split lands whole or
+    not at all."""
     found: list[str] = []
-    candidate = None
+    drafts: list[Candidate] = []
     for _attempt in range(2):
         reply = generator.request(writer_prompt(job, book, found), WRITER_SCHEMA)
         if reply.get("verdict") == "drop":
             return Failed(str(reply.get("reason") or "the writer dropped it"), True)
-        draft = Candidate.from_dict(
-            {**reply.get("candidate", {}), "chapter": "", "page": 0}
-        )
-        located = book.locate(draft.passage) if "[[" in draft.passage else None
-        if located:
-            draft = replace(draft, chapter=located[0], page=located[1])
-        found = problems(draft, book)
+        drafts = _drafts(reply, job, book)
+        found = _found(drafts, job, book)
         if not found:
-            candidate = draft
             break
-    if candidate is None:
+    if found:
         return Failed("the revised card failed checks: " + "; ".join(found))
-    review = generator.request(reviewer_prompt(job, candidate, book), REVIEW_SCHEMA)
-    if reason := _rejection(review, reported(job), candidate):
-        return Failed(reason)
-    title = (
+    reviews = []
+    for draft in drafts:
+        review = generator.request(reviewer_prompt(job, draft, book), REVIEW_SCHEMA)
+        if reason := _rejection(review, reported(job, draft), draft):
+            name = f"{draft.headword}: " if len(drafts) > 1 else ""
+            return Failed(name + reason)
+        reviews.append(review)
+    titles = [
         job.title
-        if candidate.chapter == job.candidate.chapter
-        else book.chapter(candidate.chapter).title
+        if draft.chapter == job.candidate.chapter
+        else book.chapter(draft.chapter).title
+        for draft in drafts
+    ]
+    return Repaired(
+        drafts[0], titles[0], reviews[0], tuple(zip(drafts[1:], titles[1:]))
     )
-    return Repaired(candidate, title, review)

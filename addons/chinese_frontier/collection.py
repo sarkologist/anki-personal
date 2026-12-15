@@ -13,7 +13,7 @@ from anki.collection import Collection, OpChanges
 from anki.decks import DeckId
 from anki.notes import NoteId
 
-from . import categories
+from . import categories, split
 from .charts import level_rows
 from .attention import EDIT, REJECTED, REJECTIONS, STALLED, STUCK, Attention
 from .core import (
@@ -46,6 +46,7 @@ from .feedback import (  # noqa: F401
     _release,
     _save_feedback,
     dismiss_handover,
+    hands_over,
     record_feedback,
     release_hold,
     repair_count,
@@ -82,9 +83,18 @@ from .fixes import (  # noqa: F401
     pending_fixes,
     request_fix,
     restore_original,
+    splitting_fixes,
 )
 from .generation import Draft, validate_audit
 from .lexicon import Lexicon, is_word
+from .parts import (
+    STORE,
+    note_metadata,
+    part_source,
+    rejected_parts,
+    remove_part,
+    waiting_parts,
+)
 
 # The runtime, the French collection and the tests import from here, so
 # what moved out to notes, feedback and fixes is still importable here.
@@ -151,6 +161,10 @@ class Snapshot:
     familiar: set[str] = field(default_factory=set)
     # HSK level of each labelled word in scope, whatever its card state.
     hsk_levels: dict[str, int] = field(default_factory=dict)
+    # Keys of waiting parts of split cards.
+    splits: set[str] = field(default_factory=set)
+    # Keys whose feedback may still split them: nothing is written for these.
+    splitting: set[str] = field(default_factory=set)
 
     def slots(self, deck_id: int) -> int:
         return self.budget_slots(self.budgets.get(deck_id, []))
@@ -279,7 +293,10 @@ def _scan(
     # the learner knows, and is never converted as an ordinary target.
     fix_sources, fix_cards = _fix_sources(col, primary_scope, skip)
     replaced = set(fix_cards)
-    adopted_sources: list[Source] = []
+    own_sources: list[Source] = []
+    splitting = splitting_fixes(col)
+    # Keys split cards held before; their original cards are not used again.
+    retired_keys: set[str] = set()
 
     scope_sql = _ids(scope | vocabulary_scope)
     vocabulary_sql = _ids(vocabulary_scope)
@@ -347,6 +364,12 @@ def _scan(
         live = queue != -1 or cid in fix_cards
         if adopted:
             replaced.add(int(adopted.get("card_id", 0)))
+        part = source_data.get("split")
+        if isinstance(part, dict) and RESTORED_TAG not in tags:
+            replaced.add(int(source_data.get("card_id", 0)))
+            retired_keys.update(str(k) for k in part.get("replaced_keys", []))
+        if REPAIR_TAG in tags and split.undecided(source_data, f"note:{nid}"):
+            splitting.add(str(key))
         in_audit_scope = (
             generated
             and home in primary_scope
@@ -384,13 +407,19 @@ def _scan(
                 skip("excluded or leech")
                 seen_notes.add(nid)
             continue
-        if adopted and home in scope and nid not in seen_notes:
-            # No suspended Basic note backs an adopted one; its metadata does.
+        if (
+            (adopted or isinstance(part, dict))
+            and home in scope
+            and nid not in seen_notes
+        ):
+            # No suspended Basic note backs an adopted or split one; its
+            # metadata does.
             seen_notes.add(nid)
-            adopted_sources.append(
+            original = adopted or source_data
+            own_sources.append(
                 Source(
-                    int(adopted.get("card_id", 0)),
-                    int(adopted.get("note_id", 0)),
+                    int(original.get("card_id", 0)),
+                    int(original.get("note_id", 0)),
                     home if home in primary_scope else deck_id,
                     str(source_data.get("word", "")),
                     str(source_data.get("definition", "")),
@@ -508,11 +537,18 @@ def _scan(
         )
     _establish_character_words(known, evidence, character_words, character_evidence)
     repairs, existing_keys = _linked_keys(col, audit_notes)
+    potential = [source for source in potential if source.key not in retired_keys]
+    split_sources = [
+        part_source(key, record, deck_id)
+        for key, record in waiting_parts(col, STORE).items()
+        if key not in existing_keys
+    ]
     sources = _select_sources(
         col,
         potential,
         fix_sources,
-        adopted_sources,
+        split_sources,
+        own_sources,
         replaced,
         repairs,
         existing_keys,
@@ -539,6 +575,8 @@ def _scan(
         fixes,
         familiar=familiar,
         hsk_levels=hsk_levels,
+        splits={source.key for source in split_sources},
+        splitting=splitting,
     )
 
 
@@ -597,7 +635,8 @@ def _select_sources(
     col: Collection,
     potential: list[Source],
     fix_sources: list[Source],
-    adopted_sources: list[Source],
+    split_sources: list[Source],
+    own_sources: list[Source],
     replaced: set[int],
     repairs: dict[str, int],
     existing_keys: set[str],
@@ -606,12 +645,13 @@ def _select_sources(
 ) -> list[Source]:
     # Requested fixes come first and are never deduplicated against coverage.
     fix_sources = _unique_fixes(fix_sources, existing_keys, skip)
-    sources = list(fix_sources)
-    fixes = {source.key for source in fix_sources}
+    # A split part tests a word its sibling covers, so coverage cannot skip it.
+    sources = fix_sources + split_sources
+    fixes = {source.key for source in sources}
     keys = existing_keys | fixes
     potential = [
         source for source in potential if source.card_id not in replaced
-    ] + adopted_sources
+    ] + own_sources
     # Stable ties retain the old due/card ordering. Explicit HSK metadata is a
     # coarse curriculum proxy; it does not claim to measure individual difficulty.
     potential.sort(
@@ -714,6 +754,8 @@ def needs_attention(
             reason = "Chinese Frontier is paused, so no repair runs"
         elif known and repairable is not None and key not in repairable:
             reason = _stuck_reason(col, note, data)
+        elif unplanned := split.problem("Chinese", f"note:{nid}"):
+            reason = unplanned
         elif attempts >= REJECTIONS:
             reason = f"Rejected {attempts} times in a row: {last}"
             items.append(Attention(REJECTED, card_id, nid, word, reason))
@@ -722,19 +764,21 @@ def needs_attention(
             continue
         items.append(Attention(STUCK, card_id, nid, word, reason))
     for fix in pending_fixes(col):
-        if problem := fix.problem:
+        if problem := fix.problem or split.problem("Chinese", f"fix:{fix.card_id}"):
             note_id = col.db.scalar("select nid from cards where id=?", fix.card_id)
             reason = "The fix of your card is stalled: " + problem
             items.append(
                 Attention(STALLED, fix.card_id, note_id or 0, fix.word, reason)
             )
-    return items
+    return items + rejected_parts(col, STORE, rejections, REJECTIONS)
 
 
 def _stuck_reason(col: Collection, note: Any, data: dict[str, Any]) -> str:
     if any(t.casefold() in ("leech", EXCLUDE_TAG) for t in note.tags):
         return "Tagged leech or excluded, so no repair runs"
-    if not col.db.scalar("select 1 from cards where id=?", data.get("card_id", 0)):
+    if not isinstance(data.get("split"), dict) and not col.db.scalar(
+        "select 1 from cards where id=?", data.get("card_id", 0)
+    ):
         return "Its source card was deleted, so no repair can run"
     return "No repair can run: its source card was unsuspended, moved or changed"
 
@@ -854,6 +898,7 @@ def _admit(
     current = snapshot(col, fresh_settings, config)
     sources = {source.card_id: source for source in current.sources}
     fixes = dict(col.get_config(FIXES_KEY, {}))
+    waiting = waiting_parts(col, STORE)
     remaining: list[Draft] = []
     rejected: dict[str, str] = {}
     admitted: list[int] = []
@@ -927,6 +972,7 @@ def _admit(
         ]
         # A fix adds a note whose first card takes over the learner's card.
         swap = source.key in current.fixes
+        part = source.key in current.splits
         repair_id = None if swap else current.repairs.get(source.key)
         extra_cards = max(0, valid.card_count - source.existing_cards)
         capacity = current.budget_slots(adjusted)
@@ -989,6 +1035,8 @@ def _admit(
             continue
         if swap:
             note["Source"] = _adoption_metadata(col, source, fixes)
+        elif part:
+            note["Source"] = note_metadata(waiting[source.key])
         if not draft.audit_only or valid.card_count != source.existing_cards:
             _write_candidate_fields(
                 note,
@@ -996,7 +1044,7 @@ def _admit(
                 valid,
                 rendered_text,
                 current.evidence,
-                bool(repair_id) or swap,
+                bool(repair_id) or swap or part,
             )
         # Only a pair answering a reported confusion is labelled; cues are not.
         kind = "Disambiguation" if valid.candidate.mode == "contrast" else ""
@@ -1065,6 +1113,9 @@ def _admit(
             _release(col, cards, held)
         if swap:
             _take_over(col, source, cards, fixes)
+        elif part:
+            remove_part(col, STORE, source.key)
+            fixes = dict(col.get_config(FIXES_KEY, {}))
         added_cards += extra_cards
         (updated if repair_id else admitted).append(int(note.id))
         if staged_character:
@@ -1088,7 +1139,13 @@ def _admit(
         sources = {
             cid: value
             for cid, value in sources.items()
-            if value.key != source.key and value.word != source.word
+            if value.key != source.key
+            # The parts of a split card may share its word.
+            and (
+                value.word != source.word
+                or value.key in current.splits
+                or source.key in current.splits
+            )
         }
         for budget in budgets:
             reserved[budget.deck_id] = reserved.get(budget.deck_id, 0) + extra_cards

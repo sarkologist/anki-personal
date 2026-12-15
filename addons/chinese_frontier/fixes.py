@@ -19,7 +19,7 @@ from anki.collection import Collection, OpChanges
 from anki.decks import DeckId
 from anki.notes import NoteId
 
-from . import categories
+from . import categories, split
 from .core import (
     EXCLUDE_TAG,
     GENERATED_TAG,
@@ -50,13 +50,11 @@ from .notes import (
     _whole_words,
     is_generated,
 )
+from .parts import FIXES_KEY, RESTORED_TAG, STORE
 
 KEY_TAKEN = "another Chinese Frontier note tests this word with this meaning"
-# Fixes requested on the learner's own cards wait here until a sentence passes.
-FIXES_KEY = "chineseFrontierFixes"
 PENDING_TAG = "chinese-frontier::fix-pending"
 ADOPTED_TAG = "chinese-frontier::adopted"
-RESTORED_TAG = "chinese-frontier::restored"
 SCHEDULING = (
     "type",
     "ivl",
@@ -218,6 +216,15 @@ def _fix_source(card_id: int, home: int, record: dict[str, Any]) -> Source:
     )
 
 
+def splitting_fixes(col: Collection) -> set[str]:
+    """Keys of pending fixes whose feedback may still split them."""
+    return {
+        str(record.get("key", ""))
+        for card_id, record in col.get_config(FIXES_KEY, {}).items()
+        if isinstance(record, dict) and split.undecided(record, f"fix:{card_id}")
+    }
+
+
 def _fix_sources(
     col: Collection, primary_scope: set[int], skip: Callable[[str], None]
 ) -> tuple[list[Source], set[int]]:
@@ -284,15 +291,17 @@ def _adoption_metadata(col: Collection, source: Source, fixes: dict[str, Any]) -
         },
         "feedback": record.get("feedback", []),
     }
-    if "disambiguation" in record:
-        data["disambiguation"] = record["disambiguation"]
+    for name in ("disambiguation", "split", "folded_at", "waiting"):
+        if name in record:
+            data[name] = record[name]
     return html.escape(json.dumps(data, ensure_ascii=False))
 
 
 def _adoption_tags(source: Source, fixes: dict[str, Any], known: set[str]) -> list[str]:
-    return [ADOPTED_TAG] + [
+    record = fixes[str(source.card_id)]
+    return [ADOPTED_TAG, *([STORE.tag] if record.get("waiting") else [])] + [
         tag
-        for entry in fixes[str(source.card_id)].get("feedback", [])
+        for entry in record.get("feedback", [])
         if isinstance(entry, dict)
         for tag in categories.feedback_tags(FEEDBACK_TAG, entry, known)
     ]
@@ -387,6 +396,7 @@ def request_fix(
             "sentence": target.sentence,
             "rejected": True,
             **learnt,
+            **split.entry_state(reasons, note),
         }
     )
     home = card.odid or card.did

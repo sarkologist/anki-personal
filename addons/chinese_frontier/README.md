@@ -184,7 +184,16 @@ ones. **Review** (or Tools → Chinese
 Frontier: needs attention…) lists each card with the reason, opens them in the
 Browser, and can release a hold, dismiss a handover or cancel a fix. Design record:
 `ATTENTION.md`.
-After three repairs, a further request tags the note
+
+Tick **Split into several cards**, or say so in the note ("these are two meanings,
+make two cards"), to turn one card into two to four. The part closest to the card
+keeps its note and schedule; the others become new notes within your daily limits,
+each once its own sentence passes review. A tooltip names the parts, or says why the
+card was not split. Splitting is one undo step; after an undo the card is repaired
+whole. A part whose sentences keep being
+rejected is listed under needs attention, where you can drop it.
+
+After three repairs, a further request other than a split tags the note
 `chinese-frontier::manual` for you to edit, unsuspends it, and automation leaves it alone.
 The add-on regenerates that note in place, preserving its card ID,
 review history, and scheduling. Existing cards keep their schedules; additional character siblings consume new-card slots. Pausing in Tools

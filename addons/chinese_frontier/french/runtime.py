@@ -19,13 +19,14 @@ from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QAction, QTimer, qconnect
 from aqt.utils import tooltip
 
-from .. import categories, deck_stats, fix_key, panels
-from ..attention import EDIT, STALLED, Attention, rejections
+from .. import categories, deck_stats, fix_key, panels, split
+from ..attention import EDIT, SPLIT, STALLED, Attention, rejections
 from ..attention_ui import AttentionNotice
 from ..collection import MAX_REPAIRS
 from ..core import FEEDBACK_REASONS
 from ..diagnostics import Diagnostics
 from ..panels import field
+from ..parts import drop_part
 from ..preparation import (
     TIMEOUT_LESSON,
     buffer_size,
@@ -86,6 +87,8 @@ from .generation import (
     waiting_words,
 )
 from .lexicon import Lexicon, atomic_json
+from .parts import STORE
+from .parts import language as split_language
 
 MODULE = __name__.split(".")[0]
 
@@ -178,6 +181,8 @@ def resolve_attention(col: Any, item: Attention) -> OpChanges:
         return dismiss_handover(col, item.note_id)
     if item.kind == STALLED:
         return cancel_fix(col, item.card_id)
+    if item.kind == SPLIT:
+        return drop_part(col, STORE, item.key)
     return release_hold(col, item.note_id)
 
 
@@ -448,6 +453,16 @@ class Controller:
                 unrefreshed
             ).run_in_background(initiator=self)
             return
+        if split.plan_in_background(
+            split_language(lexicon),
+            config,
+            stop,
+            self.observe,
+            lambda: self.split_planned(epoch),
+            calls=calls_left(self.state, config),
+        ):
+            self.status = "Splitting a card…"
+            return
         QueryOp(
             parent=mw,
             op=lambda col: snapshot(col, settings, config, lexicon),
@@ -488,7 +503,12 @@ class Controller:
             self.failed(exc, epoch)
             return
         # Fixes replace the learner's cards, so like repairs they need no slot.
-        repairs = {**current.repairs, **current.fixes}
+        # A card that may still be split has no target to write for yet.
+        repairs = {
+            key: item
+            for key, item in {**current.repairs, **current.fixes}.items()
+            if key not in current.splitting
+        }
         if drafts and (
             current.slots or any(d.repair_note or d.fix_card for d in drafts)
         ):
@@ -615,7 +635,15 @@ class Controller:
             repair_targets = [
                 item[2] for key, item in repairs.items() if key not in deferred
             ][:count]
-            targets = repair_targets + (
+            # Parts of split cards are new cards the learner asked for, so they
+            # take the free slots before the targets chosen here.
+            split_targets = [
+                target
+                for key, target in current.splits.items()
+                if key not in deferred and key not in retained_keys
+            ][: max(0, min(needed, count - len(repair_targets)))]
+            chosen = len(repair_targets) + len(split_targets)
+            targets = (repair_targets + split_targets) + (
                 choose_targets(
                     lexicon,
                     current.known,
@@ -623,7 +651,7 @@ class Controller:
                     | {(d.target.lemma, d.target.pos) for d in retained_drafts},
                     current.keys | retained_keys,
                     self.folder,
-                    count - len(repair_targets),
+                    count - chosen,
                     deferred,
                     stop,
                     covered=current.covered,
@@ -639,7 +667,7 @@ class Controller:
                     >= 3
                     else None,
                 )
-                if needed and len(repair_targets) < count
+                if needed > len(split_targets) and chosen < count
                 else []
             )
             attempted_targets[:] = targets
@@ -924,7 +952,8 @@ class Controller:
                 field(
                     "text",
                     text=f"This sentence has been replaced {repairs} times. It will "
-                    f"now be tagged {MANUAL_TAG} for you to edit instead.",
+                    f"now be tagged {MANUAL_TAG} for you to edit instead, "
+                    "unless you split it.",
                 )
             )
         form, read = self.feedback_form(answer)
@@ -1015,6 +1044,11 @@ class Controller:
         CollectionOp(
             parent=mw, op=lambda col: record_feedback(col, note_id, **values)
         ).success(done).run_in_background(initiator=self)
+
+    def split_planned(self, epoch: int) -> None:
+        if self.valid(epoch):
+            self.busy = False
+            self.tick(force=True)
 
     def classified(self, epoch: int) -> None:
         if self.valid(epoch):
