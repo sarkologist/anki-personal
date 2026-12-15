@@ -56,22 +56,29 @@ def _signature(place: str, data: dict[str, Any]) -> str:
 
 # Feedback decided in this session. Undoing the decision makes it undecided in
 # the collection again, but the learner undid it: the card is repaired whole.
-_decided: set[str] = set()
+_decided: dict[str, str] = {}
+
+
+def asked(place: str) -> None:
+    """The learner gave new feedback at `place`: plan it, and now."""
+    _decided.pop(place, None)
+    for waits in (retry_at, failures):
+        for where in [w for w in waits if w[1] == place]:
+            del waits[where]
 
 
 def undecided(data: dict[str, Any], place: str) -> bool:
     """Whether feedback at `place` ("note:<id>" or "fix:<card id>") still
     waits to be planned."""
-    return (
-        any(e.get("split") == PENDING for e in _entries(data))
-        and _signature(place, data) not in _decided
-    )
+    return any(e.get("split") == PENDING for e in _entries(data)) and _signature(
+        place, data
+    ) != _decided.get(place)
 
 
 def unchanged(data: dict[str, Any], request: Request) -> bool:
     """Whether the plan for `request` still answers what the learner said."""
-    asked = _signature(request.place, {"feedback": request.feedback})
-    return undecided(data, request.place) and asked == _signature(request.place, data)
+    planned = _signature(request.place, {"feedback": request.feedback})
+    return undecided(data, request.place) and planned == _signature(request.place, data)
 
 
 def finish(
@@ -79,7 +86,8 @@ def finish(
 ) -> SplitResult:
     """Close the decision's undo step. One that changed nothing the learner can
     see joins the feedback's own step."""
-    _decided.add(_signature(request.place, {"feedback": request.feedback}))
+    said = {"feedback": request.feedback}
+    _decided[request.place] = _signature(request.place, said)
     return SplitResult(col.merge_undo_entries(undo), parts, reason)
 
 

@@ -551,6 +551,30 @@ def test_an_undone_split_is_not_planned_again(collection, lexicon):
     assert current.repairs and not current.splitting
 
 
+def test_asking_again_after_undoing_the_feedback_is_planned(collection, lexicon):
+    from chinese_frontier.collection import record_feedback
+
+    _settings, note_id, _result = split_note(collection, lexicon, HIT, MANY)
+    collection.undo()
+    collection.undo()
+    assert "feedback" not in source_of(collection.get_note(note_id))
+    record_feedback(collection, note_id, reasons=("split",))
+    assert len(language().requests(collection)) == 1
+
+
+def test_new_feedback_is_planned_without_waiting_for_the_backoff(
+    background, collection, lexicon
+):
+    from chinese_frontier.collection import record_feedback
+
+    _settings, note_id = ticked_note(collection, lexicon)
+    plan = background.split.plan_in_background
+    steps = language(), {}, Event(), lambda _e: None, lambda: None
+    assert plan(*steps, calls=5) and not plan(*steps, calls=5)
+    record_feedback(collection, note_id, reasons=("split",))
+    assert plan(*steps, calls=5)
+
+
 def test_an_undone_tick_does_not_split_a_later_card(collection, lexicon):
     from chinese_frontier.collection import record_feedback
 

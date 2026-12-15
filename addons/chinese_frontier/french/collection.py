@@ -390,6 +390,7 @@ def record_feedback(
     entries = data.get("feedback")
     entries = entries if isinstance(entries, list) else []
     data.pop("handed_over", None)
+    split.asked(f"note:{note_id}")
     if REPAIR_TAG not in target.tags:
         # Feedback an earlier repair answered no longer asks for a split.
         split.settle(data, split.DECLINED)
@@ -583,6 +584,7 @@ def request_fix(
     record = dict(fixes.get(str(card_id), {}))
     entries = record.get("feedback")
     entries = list(entries) if isinstance(entries, list) else []
+    split.asked(f"fix:{card_id}")
     entries.append(
         {
             "reasons": list(reasons),

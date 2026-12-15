@@ -387,6 +387,7 @@ def request_fix(
     record = dict(fixes.get(str(card_id), {}))
     entries = record.get("feedback")
     entries = list(entries) if isinstance(entries, list) else []
+    split.asked(f"fix:{card_id}")
     entries.append(
         {
             "reasons": list(reasons),

@@ -116,6 +116,7 @@ def record_feedback(
         )
     answered = answered.strip()
     data.pop("handed_over", None)
+    split.asked(f"note:{note_id}")
     if REPAIR_TAG not in target.tags:
         # Feedback an earlier repair answered no longer asks for a split.
         split.settle(data, split.DECLINED)
