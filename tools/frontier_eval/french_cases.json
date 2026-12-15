@@ -154,7 +154,7 @@
     "frequency": 18.437,
     "form_key": ""
    },
-   "label": "kept",
+   "label": "repair-requested",
    "why": "Stem card approved after an audit rejection; exercises fuller-context rewrite then stem.",
    "evidence": [
     "note 1793240301019 (kept, 0 reps, mode stem, admitted 2026-10-29)",
@@ -1807,6 +1807,9 @@
      "sentence": "Il n'y a pas de parc dans le quartier ; un parc, ce serait génial pour les enfants, mais le maire ne veut pas.",
      "rejected": true
     }
+   ],
+   "must_rule_out": [
+    "était"
    ]
   },
   {

@@ -240,9 +240,10 @@ repair passes when its card also has a new sentence and every reported confusion
 was tested and does not fit the French, or is the other half of a contrast pair.
 A complaint is not a label for the old sentence's audit: learners also confuse
 words that the sentence already excludes ("ira" for "aille"). Repairs have their
-own row in the summary, so earlier baselines stay comparable. The knowledge
-snapshot leaves out the notes complained about, as the daily run does while a
-repair is pending; their cards now show the accepted repair.
+own row in the summary and their own knowledge snapshot (cached beside the main
+one as `knowledge-repair.json`). It leaves out the notes complained about, whose
+cards now show the accepted repair. `must_rule_out` names a confusion that the
+learner only described in a comment: it is graded but never sent to the model.
 
     PYTHONPATH=out/pylib:pylib:out/qt out/pyenv/bin/python \
       tools/frontier_eval/run_french_eval.py --runs 3 --workers 4 \

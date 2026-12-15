@@ -44,7 +44,11 @@ from chinese_frontier.french.generation import (  # noqa: E402
     competing_alternatives,
     generate,
 )
-from chinese_frontier.french.lexicon import Lexicon, normalize  # noqa: E402
+from chinese_frontier.french.lexicon import (  # noqa: E402
+    Lexicon,
+    normalize,
+    tokens,
+)
 from chinese_frontier.providers import GenerationStopped  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -154,24 +158,30 @@ def case_target(case: dict[str, Any]) -> Target:
     )
 
 
-def feedback_checks(draft: Draft, lexicon: Lexicon) -> dict[str, bool]:
+def feedback_checks(
+    draft: Draft, case: dict[str, Any], lexicon: Lexicon
+) -> dict[str, bool]:
     """Whether a repair answers the complaint, judged apart from the generator."""
     c, t = draft.candidate, draft.target
-    confused = {normalize(w) for w in t.reported_confusions}
+    # must_rule_out names confusions the learner only described in a comment.
+    confused = {
+        normalize(w) for w in (*t.reported_confusions, *case.get("must_rule_out", ()))
+    }
     if c.contrast:
         # The pair's second example tests the confusion itself.
         answer = str(c.contrast.get("answer", ""))
         confused -= {normalize(answer)} | {f.lemma for f in lexicon.analyses(answer)}
     review = draft.audit.get("review") or {}
-    ruled_out = {
-        normalize(a["answer"])
-        for a in substitutions(review, c)
-        if a.get("example") == 0 and a.get("fits_context") is False
-    }
+    verdicts: dict[str, set[Any]] = {}
+    for a in substitutions(review, c):
+        if a.get("example") == 0:
+            verdicts.setdefault(normalize(a["answer"]), set()).add(
+                a.get("fits_context")
+            )
     return {
-        "new_sentence": normalize(c.sentence)
-        not in {normalize(s) for s in t.rejected_sentences},
-        "confusions_ruled_out": confused <= ruled_out,
+        "new_sentence": tokens(c.sentence)
+        not in [tokens(s) for s in t.rejected_sentences],
+        "confusions_ruled_out": all(verdicts.get(w) == {False} for w in confused),
     }
 
 
@@ -357,7 +367,7 @@ def run_case(
         draft = drafts[0]
         checks, disagreements, fields = grade(draft, known, lexicon)
         if kind == "repair":
-            checks |= feedback_checks(draft, lexicon)
+            checks |= feedback_checks(draft, case, lexicon)
         record = {
             "candidate": json.loads(json.dumps(asdict(draft.candidate))),
             "review": review_record(draft.audit.get("review") or {}),
@@ -464,7 +474,7 @@ def not_run(case: dict[str, Any], run: int) -> dict[str, Any]:
 def run_all(
     cases: list[dict[str, Any]],
     runs: int,
-    known: Knowledge,
+    known: dict[str, Knowledge],
     lexicon: Lexicon,
     config: dict[str, Any],
     writer: ResultWriter,
@@ -495,7 +505,7 @@ def run_all(
         row = run_case(
             case,
             run,
-            known,
+            known[case["kind"]],
             lexicon,
             config,
             stop,
@@ -572,10 +582,8 @@ def read_knowledge(
         raise ValueError(
             f"{path} was written under a different knowledge policy; delete it"
         )
-    if held and not set(held) <= set(data.get("held", [])):
-        raise ValueError(
-            f"{path} includes cards that repair cases ask the model to write; delete it"
-        )
+    if data.get("held", []) != (held or []):
+        raise ValueError(f"{path} was written for other repair cases; delete it")
     return known, {"version": known.version, "day": data["day"]}
 
 
@@ -593,9 +601,9 @@ def snapshot_collection(
 ) -> tuple[Knowledge, int]:
     """Read knowledge from a copy; the profile collection is never opened.
 
-    Held notes count as awaiting repair, so like the daily run the snapshot
-    learns nothing from them: their cards now carry the accepted repair."""
-    from chinese_frontier.french.collection import SETTINGS, request_repair, snapshot
+    Held notes are suspended in the copy, so it learns nothing from them: their
+    cards now carry the accepted repair."""
+    from chinese_frontier.french.collection import SETTINGS, snapshot
 
     from anki.collection import Collection
     from anki.notes import NoteId
@@ -615,14 +623,33 @@ def snapshot_collection(
             if not settings.get("deck_id"):
                 raise ValueError("French Frontier has no deck_id in this collection")
             for nid in held:
-                if col.db.scalar("select 1 from notes where id = ?", nid):
-                    request_repair(col, NoteId(nid))
+                if cards := col.card_ids_of_note(NoteId(nid)):
+                    col.sched.suspend_cards(cards)
             current = snapshot(col, settings, {}, lexicon)
             return current.known, current.day
         finally:
             col.close()
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def load_knowledge(
+    collection: Path, cache: Path | None, lexicon: Lexicon, held: list[int]
+) -> tuple[Knowledge, dict[str, Any]]:
+    if cache and cache.exists():
+        known, info = read_knowledge(cache, held)
+        day, source = info["day"], "cache"
+    else:
+        known, day = snapshot_collection(collection.expanduser(), lexicon, held)
+        source = "collection copy"
+        if cache:
+            save_knowledge(cache, known, day, held)
+    return known, {
+        "version": known.version,
+        "day": day,
+        "source": source,
+        **knowledge_counts(known),
+    }
 
 
 # Summary
@@ -967,22 +994,25 @@ def main(argv: list[str] | None = None) -> int:
 
     raw = args.cases.read_bytes()
     every_case = json.loads(raw)["cases"]
-    # Held for every selection, so that runs of different cases share knowledge.
-    held = held_notes(every_case)
     cases = select(every_case, args.only, args.group)
     if not cases:
         raise SystemExit("No cases selected")
     if not (args.dictionary / "lexicon-v4.json").exists():
         raise SystemExit(f"No French dictionary cache in {args.dictionary}")
     lexicon = Lexicon.load(args.dictionary)
-    if args.knowledge_cache and args.knowledge_cache.exists():
-        known, info = read_knowledge(args.knowledge_cache, held)
-        day, source = info["day"], "cache"
-    else:
-        known, day = snapshot_collection(args.collection.expanduser(), lexicon, held)
-        source = "collection copy"
-        if args.knowledge_cache:
-            save_knowledge(args.knowledge_cache, known, day, held)
+    cache = args.knowledge_cache
+    known, knowledge = load_knowledge(args.collection, cache, lexicon, [])
+    known_by_kind = dict.fromkeys(KINDS, known)
+    info_knowledge = {"knowledge": knowledge}
+    if any(c["kind"] == "repair" for c in cases):
+        # Only repairs lose these notes, so the other cases keep their knowledge;
+        # all are held for any selection, so that repair runs share theirs.
+        known_by_kind["repair"], info_knowledge["repair_knowledge"] = load_knowledge(
+            args.collection,
+            cache and cache.with_stem(cache.stem + "-repair"),
+            lexicon,
+            held_notes(every_case),
+        )
 
     from chinese_frontier.providers import CliGenerator
 
@@ -1013,12 +1043,7 @@ def main(argv: list[str] | None = None) -> int:
             else args.cases.name,
         },
         cases_sha256=hashlib.sha256(raw).hexdigest(),
-        knowledge={
-            "version": known.version,
-            "day": day,
-            "source": source,
-            **knowledge_counts(known),
-        },
+        **info_knowledge,
         git=git_commit(),
     )
     info.setdefault("started_at", datetime.now().isoformat(timespec="seconds"))
@@ -1029,7 +1054,7 @@ def main(argv: list[str] | None = None) -> int:
         run_all(
             cases,
             args.runs,
-            known,
+            known_by_kind,
             lexicon,
             config,
             writer,

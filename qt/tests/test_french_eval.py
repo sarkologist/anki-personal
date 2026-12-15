@@ -494,11 +494,11 @@ def test_repair_cannot_return_the_rejected_sentence():
     assert not row["pass"]
 
 
-def feedback_checks(c, alternatives, *entries):
-    t = ev.case_target(repair_case(*entries))
-    return ev.feedback_checks(
-        Draft(t, c, {"review": review(c, t, alternatives=alternatives)}), dictionary()
-    )
+def feedback_checks(c, alternatives, *entries, **extra):
+    case = {**repair_case(*entries), **extra}
+    t = ev.case_target(case)
+    draft = Draft(t, c, {"review": review(c, t, alternatives=alternatives)})
+    return ev.feedback_checks(draft, case, dictionary())
 
 
 def alternative(answer, fits):
@@ -513,14 +513,25 @@ def alternative(answer, fits):
 
 def test_repair_grader_does_not_rely_on_the_generators_own_gates():
     c = candidate()
-    same = complaint(sentence="Je  emprunte le train.")
+    same = complaint(sentence="Je emprunte le train !")
     assert not feedback_checks(c, [alternative("prends", False)], same)["new_sentence"]
     # Untested, or excluded only by the visible stem: not ruled out by the French.
     for alternatives in (
         [alternative("regarde", False)],
         [alternative("prends", True)],
+        [alternative("prends", False), alternative("prends", True)],
     ):
         assert not feedback_checks(c, alternatives, complaint())["confusions_ruled_out"]
+
+
+def test_a_confusion_named_only_in_a_comment_is_still_graded():
+    entry = complaint(answered="", note="i mix it up with prends")
+    untested = [alternative("regarde", False)]
+    checks = feedback_checks(candidate(), untested, entry, must_rule_out=["prends"])
+    assert not checks["confusions_ruled_out"]
+    # Production does not read it from the comment either.
+    case = {**repair_case(entry), "must_rule_out": ["prends"]}
+    assert ev.case_target(case).reported_confusions == ()
 
 
 def test_contrast_pair_answers_the_confusion_itself():
@@ -564,8 +575,9 @@ def test_knowledge_cache_round_trip(tmp_path):
     assert loaded.constructions == {"ne-pas"}
 
 
-def test_a_repair_case_never_learns_from_its_own_note(tmp_path):
-    from chinese_frontier.french.collection import SETTINGS, admit
+@pytest.mark.parametrize("handed_over", (False, True))
+def test_a_repair_case_never_learns_from_its_own_note(tmp_path, handed_over):
+    from chinese_frontier.french.collection import MANUAL_TAG, SETTINGS, admit
 
     from anki.collection import Collection
 
@@ -585,6 +597,8 @@ def test_a_repair_case_never_learns_from_its_own_note(tmp_path):
     }
     draft = Draft(t, c, audit)
     nid = admit(col, settings, {}, [draft], dictionary()).admitted[0]
+    if handed_over:
+        col.tags.bulk_add([nid], MANUAL_TAG)
     card = col.get_note(nid).cards()[0]
     card.queue = card.type = 2
     card.reps = 2
@@ -600,7 +614,30 @@ def test_a_repair_case_never_learns_from_its_own_note(tmp_path):
     assert set(known.surfaces) == set(KNOWN)
 
 
-def test_a_cache_that_knows_the_repaired_cards_is_refused(tmp_path):
+def test_only_repair_cases_run_without_the_held_notes(monkeypatch, tmp_path):
+    seen = {}
+
+    def run_case(case, run, known, *_):
+        seen[case["id"]] = known
+        return row(case["id"], run, True) | {"failure_reason": None}
+
+    monkeypatch.setattr(ev, "run_case", run_case)
+    everything, held = learned(*KNOWN, "emprunte"), learned(*KNOWN)
+    ev.run_all(
+        [gen_case(), {**repair_case(complaint()), "id": "r"}],
+        1,
+        {"generate": everything, "audit": everything, "repair": held},
+        dictionary(),
+        {},
+        ev.ResultWriter(tmp_path),
+        workers=1,
+        max_calls=9,
+        client_factory=lambda stop: None,
+    )
+    assert seen["fr-gen-test"] is everything and seen["r"] is held
+
+
+def test_a_cache_made_for_other_repair_cases_is_refused(tmp_path):
     path = tmp_path / "knowledge.json"
     ev.save_knowledge(path, learned(*KNOWN), 42, [7])
     assert ev.read_knowledge(path, [7])[1]["day"] == 42
