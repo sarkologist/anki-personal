@@ -18,7 +18,7 @@ from anki.collection import Collection, OpChanges
 from anki.consts import QUEUE_TYPE_MANUALLY_BURIED, QUEUE_TYPE_SUSPENDED
 from anki.notes import NoteId
 
-from . import categories
+from . import categories, split
 from .core import (
     CLOZE,
     GENERATED_TAG,
@@ -59,8 +59,12 @@ class FeedbackResult:
 
 
 def repair_count(note: Any) -> int:
-    entries = _json_field(note["Source"]).get("feedback", [])
-    return len(entries) if isinstance(entries, list) else 0
+    return split.repairs_since_split(_json_field(note["Source"]))
+
+
+def hands_over(note: Any, reasons: tuple[str, ...]) -> bool:
+    """Whether this feedback is one repair too many; a split starts anew instead."""
+    return repair_count(note) >= MAX_REPAIRS and split.REASON not in reasons
 
 
 def _other_words(words: Any, word: str) -> list[str]:
@@ -98,7 +102,7 @@ def record_feedback(
             "Words to avoid must be Chinese words other than the answer: "
             + ", ".join(bad)
         )
-    handed_over = repair_count(target) >= MAX_REPAIRS
+    handed_over = hands_over(target, reasons)
     if answered.strip():
         _record_confusion(target, answered.strip())
         data = _json_field(target["Source"])
@@ -111,6 +115,11 @@ def record_feedback(
             CLOZE.sub(lambda m: m[2].split("::", 1)[0], target["Text"])
         )
     answered = answered.strip()
+    data.pop("handed_over", None)
+    split.asked(f"note:{note_id}")
+    if REPAIR_TAG not in target.tags:
+        # Feedback an earlier repair answered no longer asks for a split.
+        split.settle(data, split.DECLINED)
     entries.append(
         {
             "reasons": list(reasons),
@@ -120,11 +129,12 @@ def record_feedback(
             "sentence": sentence,
             "rejected": True,
             **learnt,
+            **({} if handed_over else split.entry_state(reasons, note)),
         }
     )
     data["feedback"] = entries
     target["Source"] = html.escape(json.dumps(data, ensure_ascii=False))
-    tags = [t for t in target.tags if t != REPAIR_TAG]
+    tags = [t for t in target.tags if t not in (REPAIR_TAG, MANUAL_TAG)]
     tags.append(MANUAL_TAG if handed_over else REPAIR_TAG)
     tags.extend(
         categories.feedback_tags(FEEDBACK_TAG, entries[-1], categories.known_keys(col))

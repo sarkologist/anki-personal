@@ -4,7 +4,7 @@ Design record, implemented in `addons/chinese_frontier/categories.py`.
 
 ## The idea
 
-The "Fix this sentence..." dialog has five fixed reasons (`core.FEEDBACK_REASONS`)
+The "Fix this sentence..." dialog has six fixed reasons (`core.FEEDBACK_REASONS`)
 plus a freeform "Anything else" box. Here a **comment** is the text typed in that
 box, and a **note** is always an Anki note. A background job classifies the
 comments. A category reported on enough distinct notes becomes a structured field
@@ -41,7 +41,7 @@ French so it syncs and one complaint type is not split by language:
 }
 ```
 
-- The five `FEEDBACK_REASONS` and the structured fields "Words to avoid" and "I
+- The six `FEEDBACK_REASONS` and the structured fields "Words to avoid" and "I
   answered" are implicit built-in categories, always shown and never stored. A
   stored key never collides with them.
 - `input` is `flag` (a checkbox), `words` (one or more words in the card's

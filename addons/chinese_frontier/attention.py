@@ -15,6 +15,7 @@ EDIT = "edit"
 STUCK = "stuck"
 REJECTED = "rejected"
 STALLED = "stalled fix"
+SPLIT = "split part"
 # A held repair rejected this many times in a row is shown to the learner.
 REJECTIONS = 3
 ACTIONS = {
@@ -22,6 +23,7 @@ ACTIONS = {
     STUCK: "Release",
     REJECTED: "Release",
     STALLED: "Cancel fix",
+    SPLIT: "Drop this part",
 }
 
 
@@ -32,6 +34,8 @@ class Attention:
     note_id: int
     word: str
     reason: str
+    # A waiting part has no note of its own, only its target's key.
+    key: str = ""
 
 
 def rejections(deferred: dict[str, Any]) -> dict[str, tuple[int, str]]:

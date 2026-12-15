@@ -26,6 +26,7 @@ FEEDBACK_REASONS = {
     "too_hard": "Unfamiliar words or grammar",
     "wrong_sense": "Tests a different sense of the word",
     "giveaway": "Gives the answer away",
+    "split": "Split into several cards",
 }
 CLOZE = re.compile(r"\{\{c(\d+)::([^{}]*?)\}\}")
 MODES = ("word", "contrast", "characters", "initial")

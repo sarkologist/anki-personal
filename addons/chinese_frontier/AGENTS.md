@@ -30,6 +30,16 @@
 - French generated notes keep learner feedback in `Source.feedback`, read by the shared `_learner_feedback`. The learner fields ride on `french.core.Target` but stay out of its key and its stored `target` metadata; a draft whose target feedback differs from the current note is stale.
 - A reported confusion (`answered` in a feedback entry) rejects the sentence; the new context must rule that word out and the reviewer must test it exactly as written. A contrast pair against it (by surface or lemma) is allowed but not required, and that word may be unlearned (`validate(..., supplied=True)` skips only its own grammar and meaning checks); its context words must still be established. Without one, French contrast pairs stay free.
 
+# Splitting a card
+
+- Only the learner splits a card: the `split` reason, or a comment that asks for it. The writer and the reviewer never split or merge on their own.
+- Chinese and French plan the split in one model call before any sentence is written (`split.py`). While a feedback entry says `split: "pending"`, nothing is written for that card. The answer is checked in code: 2 to 4 parts, each a different target, each word already on the card or in the feedback.
+- The first part keeps the note, its IDs and its schedule under a new key. The others wait in that note's `Source.waiting` (tag `<lang>-frontier::split-waiting`), or in the fix record, and become ordinary new notes within the daily limits. Never move them to the collection config: sync replaces it whole. Restoring or cancelling the card drops them.
+- `Source.split` records the split and what it replaced: the old Chinese key is not converted again, and the old French word is not introduced again. Neither blocks a part or a fix.
+- Undoing a split means no split: the card is repaired whole. A planning call that fails backs off, and from the third failure the card is listed as needing attention.
+- If the kept part tests something else (another word, or another French verb form), `folded_at` marks where its own reviews start. Reviews before it are not evidence for the new word.
+- English cards split in their repair: the writer returns `more` cards, every card is reviewed, and they land together or not at all.
+
 # Feedback categories
 
 - Learnt categories live in the synced `frontierFeedbackCategories` config, shared by both languages. Keys, labels and input kinds never change once created; classifications are assigned once per entry (`categories`, `classified`). A promoted category's text is copied into the entry (`reason_text`), so `_learner_feedback` never reads the registry. Classified categories are statistics and tags only: they never reach the writer or the reviewer.

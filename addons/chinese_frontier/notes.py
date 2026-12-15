@@ -192,6 +192,20 @@ def _learner_feedback(
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     entries = data.get("feedback", [])
     complaints, avoid, rejected = [], [], []
+    part = data.get("split")
+    if isinstance(part, dict):
+        text = "Split by the learner from one card into: " + "; ".join(
+            str(label) for label in part.get("parts", [])
+        )
+        if sentence := str(part.get("sentence", "")):
+            text += "\nIts sentence was: " + sentence
+        if comment := str(part.get("comment", "")):
+            text += "\nLearner note on the split: " + comment
+        complaints.append(
+            text + "\nThis card tests ONLY its own target and definition; the "
+            "other parts have their own cards"
+        )
+        avoid.extend(w for w in part.get("avoid_words", []) if isinstance(w, str))
     for entry in entries if isinstance(entries, list) else []:
         if not isinstance(entry, dict):
             continue
@@ -205,7 +219,8 @@ def _learner_feedback(
         problems = [
             FEEDBACK_REASONS[r] if r in FEEDBACK_REASONS else str(learnt[r])
             for r in dict.fromkeys([*entry.get("reasons", []), *learnt])
-            if r in FEEDBACK_REASONS or r in learnt
+            # A split is decided before any sentence is written; see split.py.
+            if (r in FEEDBACK_REASONS or r in learnt) and r != "split"
         ]
         parts = [f"{'Sentence' if kept else 'Rejected sentence'}: {sentence}"]
         if answered := str(entry.get("answered", "")):
