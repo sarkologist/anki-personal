@@ -1,7 +1,7 @@
 {
  "version": 1,
  "language": "french",
- "description": "Development eval cases for the French Frontier card generator, drawn from telemetry, deferred targets and generated notes as of 2026-10-29. generate cases run the full writer+audit pipeline on a target; audit cases replay a stored candidate through validation and the independent audit and compare the verdict with the user's label.",
+ "description": "Development eval cases for the French Frontier card generator, drawn from telemetry, deferred targets and generated notes as of 2026-10-29. generate cases run the full writer+audit pipeline on a target; audit cases replay a stored candidate through validation and the independent audit and compare the verdict with the user's label. repair cases, added 2026-12-15, run the same pipeline on a target with the learner's recorded complaints; their label describes the sentence complained about.",
  "cases": [
   {
    "id": "fr-gen-serment",
@@ -154,7 +154,7 @@
     "frequency": 18.437,
     "form_key": ""
    },
-   "label": "kept",
+   "label": "repair-requested",
    "why": "Stem card approved after an audit rejection; exercises fuller-context rewrite then stem.",
    "evidence": [
     "note 1793240301019 (kept, 0 reps, mode stem, admitted 2026-10-29)",
@@ -1682,6 +1682,207 @@
     "contrast": null,
     "explanation": ""
    }
+  },
+  {
+   "id": "fr-repair-aller-1792545157301",
+   "kind": "repair",
+   "group": "learner-feedback",
+   "note_id": 1792545157301,
+   "target": {
+    "lemma": "aller",
+    "pos": "VER",
+    "sense": "established",
+    "kind": "conjugation",
+    "definition": "Use the already established verb sense.",
+    "level": 1,
+    "frequency": 72.62,
+    "form_key": "aille|aller|VER|sub:pre:3:s"
+   },
+   "label": "rejected",
+   "why": "The learner answered 'ira' (future) for the subjunctive 'aille'; the repair must make the trigger for the subjunctive clear.",
+   "evidence": [
+    "note 1792545157301 (1 complaint, first recorded by 2026-11-06)"
+   ],
+   "feedback": [
+    {
+     "reasons": [],
+     "note": "",
+     "avoid_words": [],
+     "answered": "ira",
+     "sentence": "Je voudrais qu'elle aille au cinéma avec nous.",
+     "rejected": true
+    }
+   ]
+  },
+  {
+   "id": "fr-repair-lutte-1792722127293",
+   "kind": "repair",
+   "group": "learner-feedback",
+   "note_id": 1792722127293,
+   "target": {
+    "lemma": "lutte",
+    "pos": "NOM",
+    "sense": "wiktionary:fr:lutte:NOM:1",
+    "kind": "vocabulary",
+    "definition": "(Arts martiaux) Sorte d’exercice, de combat, où deux personnes se prennent corps à corps et cherchent à se terrasser l’un l’autre.",
+    "level": 3,
+    "frequency": 19.408,
+    "form_key": ""
+   },
+   "label": "rejected",
+   "why": "The learner answered 'lute', probably a misspelling; the repair's context must rule it out as written.",
+   "evidence": [
+    "note 1792722127293 (1 complaint, first recorded by 2026-11-06)",
+    "recorded under the older rule that kept the sentence; replayed as rejected, as the dialog records it now"
+   ],
+   "feedback": [
+    {
+     "reasons": [],
+     "note": "",
+     "avoid_words": [],
+     "answered": "lute",
+     "sentence": "Ce mouvement de lutte est physique et dynamique : on est corps contre corps.",
+     "rejected": true
+    }
+   ]
+  },
+  {
+   "id": "fr-repair-boucler-1792923631011",
+   "kind": "repair",
+   "group": "learner-feedback",
+   "note_id": 1792923631011,
+   "target": {
+    "lemma": "boucler",
+    "pos": "VER",
+    "sense": "http://kaiko.getalp.org/dbnary/fra/__ws_4_boucler__verb__1",
+    "kind": "vocabulary",
+    "definition": "(Familier) Terminer.",
+    "level": 4,
+    "frequency": 19.652,
+    "form_key": ""
+   },
+   "label": "rejected",
+   "why": "The learner answered 'bourrer' for 'boucler'; the repair must make finishing, not stuffing, the only reading.",
+   "evidence": [
+    "note 1792923631011 (1 complaint, first recorded by 2026-11-06)",
+    "recorded under the older rule that kept the sentence; replayed as rejected, as the dialog records it now"
+   ],
+   "feedback": [
+    {
+     "reasons": [],
+     "note": "",
+     "avoid_words": [],
+     "answered": "bourrer",
+     "sentence": "Il reste encore deux pages à écrire : je dois boucler ce dossier ce soir avant de partir en vacances.",
+     "rejected": true
+    }
+   ]
+  },
+  {
+   "id": "fr-repair-être-1792958650432",
+   "kind": "repair",
+   "group": "learner-feedback",
+   "note_id": 1792958650432,
+   "target": {
+    "lemma": "être",
+    "pos": "VER",
+    "sense": "established",
+    "kind": "conjugation",
+    "definition": "Use the already established verb sense.",
+    "level": 1,
+    "frequency": 340.706,
+    "form_key": "serait|être|VER|cnd:pre:3:s"
+   },
+   "label": "rejected",
+   "why": "The complaint is only a typed comment, so 'était' reaches the writer as a note, not as a reported confusion.",
+   "evidence": [
+    "note 1792958650432 (1 complaint, first recorded by 2026-11-06)"
+   ],
+   "feedback": [
+    {
+     "reasons": [],
+     "note": "i'm confusing it with était",
+     "avoid_words": [],
+     "answered": "",
+     "sentence": "Il n'y a pas de parc dans le quartier ; un parc, ce serait génial pour les enfants, mais le maire ne veut pas.",
+     "rejected": true
+    }
+   ],
+   "must_rule_out": [
+    "était"
+   ]
+  },
+  {
+   "id": "fr-repair-clan-1793240301019",
+   "kind": "repair",
+   "group": "learner-feedback",
+   "note_id": 1793240301019,
+   "target": {
+    "lemma": "clan",
+    "pos": "NOM",
+    "sense": "http://kaiko.getalp.org/dbnary/fra/__ws_4_clan__nom__1",
+    "kind": "vocabulary",
+    "definition": "(Sens figuré) Coterie sociale ou politique.",
+    "level": 4,
+    "frequency": 18.437,
+    "form_key": ""
+   },
+   "label": "rejected",
+   "why": "The learner answered 'clique' for 'clan', a near-synonym; the repair must separate them.",
+   "evidence": [
+    "note 1793240301019 (1 complaint, first recorded by 2026-11-06)"
+   ],
+   "feedback": [
+    {
+     "reasons": [],
+     "note": "",
+     "avoid_words": [],
+     "answered": "clique",
+     "sentence": "À la mairie, le maire travaille seulement avec son clan : tous les postes vont à ses amis, jamais aux autres élus.",
+     "rejected": true
+    }
+   ]
+  },
+  {
+   "id": "fr-repair-avoir-1793476937947",
+   "kind": "repair",
+   "group": "learner-feedback",
+   "note_id": 1793476937947,
+   "target": {
+    "lemma": "avoir",
+    "pos": "VER",
+    "sense": "established",
+    "kind": "conjugation",
+    "definition": "Use the already established verb sense.",
+    "level": 1,
+    "frequency": 375.703,
+    "form_key": "aurais|avoir|VER|cnd:pre:1:s"
+   },
+   "label": "rejected",
+   "why": "Two complaints on one card: the learner answered 'ais', which is not a form of avoir, and a first repair did not settle it.",
+   "evidence": [
+    "note 1793476937947 (2 complaints, first recorded by 2026-11-06)",
+    "recorded under the older rule that kept the sentence; replayed as rejected, as the dialog records it now",
+    "the learner's comment is paraphrased"
+   ],
+   "feedback": [
+    {
+     "reasons": [],
+     "note": "",
+     "avoid_words": [],
+     "answered": "ais",
+     "sentence": "Si je n'avais pas de voiture, j'en aurais besoin pour travailler.",
+     "rejected": true
+    },
+    {
+     "reasons": [],
+     "note": "i'm confusing it with ais, which may not exist",
+     "avoid_words": [],
+     "answered": "",
+     "sentence": "Si j'avais une voiture, j'aurais moins de problèmes le soir.",
+     "rejected": true
+    }
+   ]
   }
  ]
 }
