@@ -1884,6 +1884,7 @@ def test_agent_pane_model_change_saves_and_restores_scoped_instructions(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.addItem("Ollama", PROVIDER_OLLAMA)
@@ -1927,6 +1928,7 @@ def test_agent_pane_model_change_does_not_bleed_current_instructions(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.addItem("Ollama", PROVIDER_OLLAMA)
@@ -1964,6 +1966,7 @@ def test_agent_pane_model_change_drops_effort_the_new_model_rejects(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.setCurrentIndex(0)
@@ -2008,6 +2011,7 @@ def test_agent_pane_model_change_keeps_effort_the_new_model_supports(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.setCurrentIndex(0)
@@ -2040,6 +2044,7 @@ def test_agent_pane_model_change_keeps_an_unsaved_effort_pick(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.setCurrentIndex(0)
@@ -2074,6 +2079,7 @@ def test_agent_pane_provider_change_carries_an_unsaved_effort_pick(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.addItem("Claude", PROVIDER_CLAUDE)
@@ -2113,6 +2119,7 @@ def test_agent_pane_provider_change_drops_an_effort_the_new_pair_rejects(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.addItem("Claude", PROVIDER_CLAUDE)
@@ -2189,6 +2196,7 @@ def test_agent_pane_provider_change_saves_and_restores_scoped_instructions(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.addItem("Ollama", PROVIDER_OLLAMA)
@@ -2355,6 +2363,7 @@ def test_agent_pane_model_dropdown_uses_current_provider(
 ) -> None:
     runtime = _import_runtime_with_aqt_stubs(monkeypatch)
     pane = runtime.EditorAgentPane.__new__(runtime.EditorAgentPane)
+    pane.codex_path_edit = FakeLineEdit()
     pane.provider_combo = FakeCombo()
     pane.provider_combo.addItem("Codex", PROVIDER_CODEX)
     pane.provider_combo.addItem("Ollama", PROVIDER_OLLAMA)
@@ -9139,6 +9148,7 @@ def _pane_for_showing(runtime: Any) -> Any:
     pane.prompt = FocusPrompt()
     pane.refresh_context_label = lambda: None
     pane._provider = lambda: PROVIDER_CODEX
+    pane._on_codex_path_edited = lambda: None
     pane.refreshes = []
     pane._start_selection_context_refresh = lambda: pane.refreshes.append("start")
     pane._stop_selection_context_refresh = lambda: pane.refreshes.append("stop")

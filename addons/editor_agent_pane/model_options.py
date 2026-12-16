@@ -3,6 +3,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from aqt.qt import QComboBox
+
 PROVIDER_CODEX = "codex"
 PROVIDER_OLLAMA = "ollama"
 PROVIDER_CLAUDE = "claude"
@@ -18,10 +23,7 @@ PROVIDER_OPTIONS: tuple[tuple[str, str], ...] = (
     ("Claude", PROVIDER_CLAUDE),
 )
 
-# The models the Codex CLI currently offers. The gpt-5.3 Codex models were
-# retired from its catalogue (the API rejects them), so they are no longer
-# listed - a config that still names one keeps working through the legacy entry
-# `model_options_with_legacy` appends.
+# Used while the Codex catalogue loads or when discovery is unavailable.
 MODEL_OPTIONS: tuple[tuple[str, str], ...] = (
     ("Codex default", ""),
     ("gpt-6.1-sol", "gpt-6.1-sol"),
@@ -138,6 +140,7 @@ def model_options_for(
     ollama_models: tuple[str, ...] = (),
     *,
     ollama_unavailable: bool = False,
+    codex_models: tuple[str, ...] | None = None,
 ) -> tuple[tuple[str, str], ...]:
     """The Model pulldown for ``provider``, keeping ``model`` if unlisted."""
     value = provider_value(provider)
@@ -145,5 +148,20 @@ def model_options_for(
         return ollama_model_options_with_legacy(
             model, ollama_models, unavailable=ollama_unavailable
         )
-    options = CLAUDE_MODEL_OPTIONS if value == PROVIDER_CLAUDE else MODEL_OPTIONS
+    if value == PROVIDER_CLAUDE:
+        return model_options_with_legacy(model, CLAUDE_MODEL_OPTIONS)
+    options = MODEL_OPTIONS
+    if codex_models is not None:
+        options = (MODEL_OPTIONS[0], *((name, name) for name in codex_models))
     return model_options_with_legacy(model, options)
+
+
+def fill_model_combo(
+    combo: QComboBox, options: tuple[tuple[str, str], ...], model: str
+) -> None:
+    combo.clear()
+    for label, value in options:
+        combo.addItem(label, value)
+    values = [value for _label, value in options]
+    selected = model.strip()
+    combo.setCurrentIndex(values.index(selected) if selected in values else 0)
