@@ -139,6 +139,12 @@ def qw(monkeypatch: pytest.MonkeyPatch) -> Any:
     runtime.aqt.mw = types.SimpleNamespace(
         col=FakeNotesCol({123: _note(), 101: _note(101), 202: _note(202)}),
         reviewer=None,
+        taskman=object(),
+    )
+    monkeypatch.setattr(
+        module,
+        "codex_model_catalogue",
+        types.SimpleNamespace(models=lambda _path: None, refresh=lambda *_args: None),
     )
     monkeypatch.setattr(module, "_window", None)
     monkeypatch.setattr(module, "_offered", False)
@@ -851,6 +857,9 @@ def test_stop_cancels_a_running_thread(qw: Any, queue: Any) -> None:
 
 
 class _FakeWindow:
+    def _refresh_codex_models(self) -> None:
+        pass
+
     made: list[Any] = []
 
     def __init__(self, mw: Any, *, note_id: int | None = None) -> None:
