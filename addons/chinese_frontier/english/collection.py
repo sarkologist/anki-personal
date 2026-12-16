@@ -23,6 +23,7 @@ from anki.consts import QUEUE_TYPE_SUSPENDED
 from anki.decks import DeckId
 from anki.notes import Note, NoteId
 
+from ..illustrations import answer_image
 from .book import Book
 from .cards import Candidate, parse, render
 
@@ -302,6 +303,7 @@ def apply_repair(
     candidate: Candidate,
     title: str,
     more: Sequence[tuple[Candidate, str]] = (),
+    images: Sequence[dict[str, Any] | None] = (),
 ) -> OpChanges | None:
     """Rewrite the note in place, keeping its ids and scheduling, and release it.
 
@@ -314,6 +316,8 @@ def apply_repair(
     undo = col.add_custom_undo_entry("Repair English Frontier card")
     for name, value in render(candidate, label=job.label, title=title).items():
         note[name] = value
+    if images:
+        note["Extra"] += answer_image(col, images[0])
     book_tag = data["books"].get(job.book, {}).get("tag", "")
     chapter = job.candidate.chapter
     own = {t.casefold() for t in (HOLD_TAG, MANUAL_TAG, "leech")}
@@ -325,6 +329,8 @@ def apply_repair(
         extra = col.new_note(note.note_type())
         for name, value in render(other, label=job.label, title=other_title).items():
             extra[name] = value
+        if images:
+            extra["Extra"] += answer_image(col, images[len(added) + 1])
         extra.tags = _move_chapter(shared, book_tag, chapter, other.chapter)
         col.add_note(extra, DeckId(first.odid or first.did))
         added.append(int(extra.id))

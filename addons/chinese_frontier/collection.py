@@ -86,6 +86,7 @@ from .fixes import (  # noqa: F401
     splitting_fixes,
 )
 from .generation import Draft, validate_audit
+from .illustrations import answer_image
 from .lexicon import Lexicon, is_word
 from .parts import (
     STORE,
@@ -1046,6 +1047,8 @@ def _admit(
                 current.evidence,
                 bool(repair_id) or swap or part,
             )
+            if draft.image:
+                note["Meaning"] += answer_image(col, draft.image)
         # Only a pair answering a reported confusion is labelled; cues are not.
         kind = "Disambiguation" if valid.candidate.mode == "contrast" else ""
         note["CardKind"] = kind

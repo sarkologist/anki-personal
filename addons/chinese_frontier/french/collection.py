@@ -51,6 +51,7 @@ from ..core import (
     plain_text,
     successful_days,
 )
+from ..illustrations import answer_image
 from ..parts import rejected_parts, remove_part, waiting_parts
 from .core import (
     EVIDENCE_POLICY,
@@ -1348,7 +1349,7 @@ def admit(
             "Translation": valid.translation,
             "Cue": html.escape(c.cue),
             "Target": html.escape(draft.target.lemma),
-            "Meaning": html.escape(c.meaning),
+            "Meaning": html.escape(c.meaning) + answer_image(col, draft.image),
             "Extra": extra_field(
                 c.explanation, draft.target.kind, valid.form_key, c.mode, lexicon
             ),

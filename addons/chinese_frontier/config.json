@@ -1,5 +1,6 @@
 {
     "provider": "codex",
+    "images": "off",
     "initial_deck_name": "",
     "initial_collection_path": "",
     "codex_path": "",

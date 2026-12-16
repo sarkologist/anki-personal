@@ -82,7 +82,6 @@ from .thread_view import (
     PROVIDER_LABELS,
     REPLYABLE_STATUSES,
     captured_context_fragment,
-    created_note_ids,
     defer_choice_time,
     is_deferred,
     merge_thread_settings,
@@ -518,8 +517,7 @@ class AgentQueueWindow(ThreadPanel, QMainWindow):
         decks: dict[int, str] = {}
         self._cells = []
         for thread in self._rows:
-            proposals = service.store.proposals(thread.id) if service else []
-            version = proposals[-1].version if proposals else None
+            version = service.store.latest_version(thread.id) if service else None
             self._cells.append(
                 queue_row(
                     thread,
@@ -932,7 +930,7 @@ class AgentQueueWindow(ThreadPanel, QMainWindow):
         ids = thread_note_ids(thread)
         ids += [
             note_id
-            for note_id in created_note_ids(service.store.proposals(thread.id))
+            for note_id in service.store.created_note_ids(thread.id)
             if note_id not in ids
         ]
         return ids

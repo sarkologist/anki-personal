@@ -4334,3 +4334,12 @@ def test_a_reported_confusion_counts_even_if_it_contains_the_target() -> None:
     c = candidate()
     target = replace(source(), reported_confusions=("百万",))
     assert not validate_review(fitting_report(target, c, "百万"), c, target, set())
+
+
+def test_choose_answer_images_in_chinese_settings(panel_controller):
+    p = panel_controller
+    p.controller.settings_dialog()
+    page = p.host.page()
+    assert page["images"]["value"] == "off"
+    page.act("save", deck=1, images="web")
+    assert p.written[0]["images"] == "web"

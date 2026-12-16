@@ -9,8 +9,10 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from threading import Event
 from typing import Any, Protocol
 
+from ..illustrations import Image, illustrate, image_schema
 from .book import Book, Excerpt
 from .cards import Candidate, problems
 
@@ -134,6 +136,7 @@ class Repaired:
     review: dict[str, Any]
     # The other cards of a split, each with its chapter's title.
     more: tuple[tuple[Candidate, str], ...] = ()
+    images: tuple[Image | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -386,14 +389,24 @@ def _found(drafts: list[Candidate], job: Any, book: Book) -> list[str]:
     return found
 
 
-def repair(generator: Generator, job: Any, book: Book) -> Repaired | Failed:
+def repair(
+    generator: Generator,
+    job: Any,
+    book: Book,
+    *,
+    config: dict[str, Any] | None = None,
+    stop: Event | None = None,
+) -> Repaired | Failed:
     """One repair attempt: a writer call (plus one retry if its cards fail the
     mechanical checks) and a review call for each card. A split lands whole or
     not at all."""
     found: list[str] = []
     drafts: list[Candidate] = []
+    image_prompt, schema = image_schema(WRITER_SCHEMA, config or {})
     for _attempt in range(2):
-        reply = generator.request(writer_prompt(job, book, found), WRITER_SCHEMA)
+        reply = generator.request(
+            image_prompt + writer_prompt(job, book, found), schema
+        )
         if reply.get("verdict") == "drop":
             return Failed(str(reply.get("reason") or "the writer dropped it"), True)
         drafts = _drafts(reply, job, book)
@@ -415,6 +428,12 @@ def repair(generator: Generator, job: Any, book: Book) -> Repaired | Failed:
         else book.chapter(draft.chapter).title
         for draft in drafts
     ]
+    images = ()
+    if image_prompt and config and stop:
+        items = [reply["candidate"], *(reply.get("more") or [])[: len(drafts) - 1]]
+        images = tuple(
+            illustrate(item.get("illustration"), config, stop) for item in items
+        )
     return Repaired(
-        drafts[0], titles[0], reviews[0], tuple(zip(drafts[1:], titles[1:]))
+        drafts[0], titles[0], reviews[0], tuple(zip(drafts[1:], titles[1:])), images
     )

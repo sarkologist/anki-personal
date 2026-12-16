@@ -31,6 +31,27 @@ def field(kind: str, name: str = "", **props: Any) -> dict[str, Any]:
     return {"kind": kind, "name": name, **props}
 
 
+def image_setting(config: dict[str, Any]) -> dict[str, Any]:
+    return field(
+        "select",
+        "images",
+        label="Answer images",
+        items=[
+            {"value": "off", "label": "Off"},
+            {"value": "web", "label": "Wikimedia Commons photos"},
+            {"value": "generate", "label": "Generate with Codex (uses subscription quota)"},
+        ],
+        value=config.get("images", "off"),
+        tooltip="Send a short description of concrete vocabulary to the selected service after review.",
+    )
+
+
+def save_image_setting(config: dict[str, Any], values: dict[str, Any]) -> None:
+    mode = values.get("images")
+    if mode in ("off", "web", "generate") and mode != config.get("images", "off"):
+        config["images"] = mode
+
+
 def update(fields: dict[str, dict[str, Any]]) -> Message:
     return {"type": "update", "fields": fields}
 

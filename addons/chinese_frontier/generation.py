@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Container, Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from threading import Event
 from typing import Any, Callable
@@ -20,6 +20,7 @@ from .core import (
     pinyin_initial,
     validate_candidate,
 )
+from .illustrations import Image, illustrate, image_schema
 from .lexicon import Lexicon, is_word
 from .preparation import brief, context_bundle, pack_lesson
 from .providers import CallTimeout, CliGenerator, checker_available
@@ -115,6 +116,7 @@ class Draft:
     candidate: Candidate
     audit: dict[str, Any] = field(default_factory=dict)
     audit_only: bool = False
+    image: Image | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -122,6 +124,7 @@ class Draft:
             "candidate": asdict(self.candidate),
             "audit": self.audit,
             "audit_only": self.audit_only,
+            "image": self.image,
         }
 
     @classmethod
@@ -137,6 +140,7 @@ class Draft:
             Candidate.from_dict(value["candidate"]),
             value.get("audit", {}),
             bool(value.get("audit_only", False)),
+            value.get("image"),
         )
 
     @property
@@ -364,6 +368,8 @@ def generate(
     ]
     query = " ".join(source.word + " " + source.definition for source in sources)
     query += " " + json.dumps(lessons, ensure_ascii=False)
+    image_prompt, writer_schema = image_schema(GENERATION_SCHEMA, config)
+    subjects: dict[int, str] = {}
     attempt_index = 0
 
     def request(
@@ -714,11 +720,12 @@ not become trivial copy-the-visible-character drills; defer if no useful recall 
             "familiar_words": familiar_only,
         }
         response = request(
-            base_prompt
+            image_prompt
+            + base_prompt
             + instruction
             + "\nData:\n"
             + json.dumps(data, ensure_ascii=False),
-            GENERATION_SCHEMA,
+            writer_schema,
             "Writing sentences",
             pending,
             checker if tool else None,
@@ -740,6 +747,7 @@ not become trivial copy-the-visible-character drills; defer if no useful recall 
                 continue
             cid = proposal["card_id"]
             seen.add(cid)
+            subjects[cid] = proposal.get("illustration", "")
             candidates = proposal.get("candidates")
             if not isinstance(candidates, list):
                 candidates = []
@@ -835,4 +843,9 @@ not become trivial copy-the-visible-character drills; defer if no useful recall 
                 lesson.update(last["review"])
                 lesson["rejected_candidate"] = last["candidate"]
             deferred[source.key] = pack_lesson(lesson)
+    for cid, draft in drafts.items():
+        if not draft.audit_only and (
+            image := illustrate(subjects.get(cid), config, stop, progress)
+        ):
+            drafts[cid] = replace(draft, image=image)
     return GenerationResult(list(drafts.values()), deferred, lexicon)

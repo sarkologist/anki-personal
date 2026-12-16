@@ -251,7 +251,7 @@ class Controller:
 
     def config(self) -> dict[str, Any]:
         base = mw.addonManager.getConfig(MODULE) or {}
-        return {**base, **base.get("french", {})}
+        return {**base, "images": "off", **base.get("french", {})}
 
     def save(self) -> None:
         if self.path:
@@ -1204,6 +1204,7 @@ class Controller:
             base = mw.addonManager.getConfig(MODULE) or {}
             french = dict(base.get("french", {}))
             french.update(provider=chosen)
+            panels.save_image_setting(french, values)
             french[f"{chosen}_model"] = str(values.get("model") or "").strip()
             base["french"] = french
             mw.addonManager.writeConfig(MODULE, base)
@@ -1286,6 +1287,7 @@ class Controller:
                 value=provider,
                 notify=True,
             ),
+            panels.image_setting(config),
             field(
                 "input",
                 "model",

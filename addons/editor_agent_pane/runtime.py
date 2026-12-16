@@ -100,6 +100,8 @@ from .patches import (
     SelectedTextSnapshot,
     validate_selected_text_snapshot,
 )
+from .preview import editor_field_indices
+from .proposal_images import import_images
 from .queue_store import (
     APPLIED,
     READY,
@@ -2005,8 +2007,7 @@ class EditorAgentPane(ThreadPanel, QWidget):
         *,
         force: bool = False,
     ) -> None:
-        """Fill the editor (after saving what was typed) rather than writing the
-        note behind its back."""
+        """Save pending typing before filling the editor."""
         if self.editor is None:
             super()._apply_note_update(thread, proposal, snapshot, patch, force=force)
             return
@@ -2058,9 +2059,11 @@ class EditorAgentPane(ThreadPanel, QWidget):
         if reason is not None:
             showWarning(reason, parent=self)
             return
-        creates = patch.note_creates
         try:
-            # With new notes, the current note is saved in the same undoable op.
+            if proposal.base.get("images"):
+                editor_field_indices(self.editor, patch)
+                patch = import_images(self._col(), patch, proposal.base)
+            creates = patch.note_creates
             apply_patch_to_editor(self.editor, patch, save=not creates)
         except PatchValidationError as exc:
             showWarning(str(exc), parent=self)
@@ -2204,25 +2207,12 @@ def apply_patch_to_editor(
     Outside Add Cards the note is then saved, unless ``save`` is False (the
     caller saves it as part of a larger op).
     """
+    indices = editor_field_indices(editor, patch)
     note = editor.note
-    if note is None:
-        raise PatchValidationError("No current note.")
-    if editor.web is None:
-        raise PatchValidationError("Editor webview is not available.")
-    if patch.note_id not in (None, int(note.id) if note.id else None):
-        raise PatchValidationError("The current note has changed since the proposal.")
-    if patch.notetype_id != int(note.mid):
-        raise PatchValidationError(
-            "The current note type has changed since the proposal."
-        )
-
-    names = [str(name) for name, _html in note.items()]
+    assert note is not None and editor.web is not None
     field_updates = []
     for field_name, html in patch.field_updates.items():
-        try:
-            index = names.index(field_name)
-        except ValueError as exc:
-            raise PatchValidationError(f"Unknown field: {field_name}.") from exc
+        index = indices[field_name]
         field_updates.append({"index": index, "html": html})
         note.fields[index] = html
 

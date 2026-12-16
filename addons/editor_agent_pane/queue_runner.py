@@ -51,6 +51,7 @@ from .patches import (
     PatchValidationError,
     validate_patch,
 )
+from .proposal_images import requested_images, stage_images
 from .queue_store import (
     ANSWERED,
     FAILED,
@@ -836,9 +837,16 @@ class QueueRunner:
     def _run(self, thread: Thread, stop_event: threading.Event) -> None:
         settings = normalize_settings(thread.settings)
         snapshot = snapshot_from_dict(thread.context["snapshot"])
-        history, prompt = pending_request(self.store.messages(thread.id))
+        messages = self.store.messages(thread.id)
+        history, prompt = pending_request(messages)
         if not prompt.strip():
             raise RuntimeError(NO_PENDING_REQUEST)
+        request = next(m.text for m in reversed(messages) if m.role == "user")
+        if allowed := requested_images(request):
+            prompt += (
+                "\n\nUse these exact Anki image markers in the proposed fields:\n"
+                + "\n".join(allowed)
+            )
         note_ids = snapshot_note_ids(snapshot)
         states: dict[int, dict[str, Any] | None] = (
             self._run_on_main(lambda: self._read_note_state(note_ids))
@@ -985,16 +993,7 @@ class QueueRunner:
             if self._stopping.is_set():
                 raise _ShuttingDown() from None
             raise
-        elapsed = time.monotonic() - started
-
-        activity = activities[-1]
-        summary = summary_with_elapsed(
-            activity.compact_summary()
-            if activity is not None
-            else OLLAMA_ACTIVITY_SUMMARY,
-            elapsed,
-        )
-
+        base = None
         patch: Patch | None = result.proposals[-1] if result.proposals else None
         if patch is not None:
             check_patch_matches_snapshot(patch, snapshot)
@@ -1006,6 +1005,22 @@ class QueueRunner:
                     catalog,
                     CreateDefaults(notetype_id=notetype_id, deck_id=deck_id),
                 )
+            base = base_for(patch_note_ids(patch, snapshot), states)
+            previous = current.base.get("images", {}) if current else {}
+            if images := stage_images(
+                patch, previous, request, settings, stop_event, stream
+            ):
+                base["images"] = images
+
+        elapsed = time.monotonic() - started
+
+        activity = activities[-1]
+        summary = summary_with_elapsed(
+            activity.compact_summary()
+            if activity is not None
+            else OLLAMA_ACTIVITY_SUMMARY,
+            elapsed,
+        )
 
         # One transaction: if it fails (e.g. the store closed during shutdown)
         # the thread stays running with its user turn pending, and is re-run.
@@ -1025,11 +1040,7 @@ class QueueRunner:
                 ("agent", result.text, result.html),
             ],
             proposal=patch_to_dict(patch) if patch is not None else None,
-            base=(
-                base_for(patch_note_ids(patch, snapshot), states)
-                if patch is not None
-                else None
-            ),
+            base=base,
             drop_proposal=patch is None,
             session=session,
             clear_session=session is None,

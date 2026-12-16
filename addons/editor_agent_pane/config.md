@@ -4,6 +4,24 @@ This prototype adds an editor-side chat pane backed by the Codex CLI. Sign in to
 Codex with ChatGPT to use your ChatGPT Codex subscription entitlement instead of
 direct OpenAI API billing.
 
+## Images
+
+Request each image on its own line. Use `Web photo: pear` for Wikimedia Commons
+or `Generate image: pear cut in half` for Codex. Put placement instructions on
+another line. “Add a web photo of a pear to the back” and “Generate an
+illustration of a pear cut in half” also work.
+
+Anki sends only the subject you specify to that image provider before preview,
+even when the text agent is Claude or Ollama. Generation uses ChatGPT sign-in
+and subscription quota. A proposal can contain up to four images. Replies can
+reuse previews without a new request.
+
+Check the preview and choose **Apply proposal** to save the JPEG in Anki media.
+Discarding a proposal leaves collection media untouched. Web photos link to their
+source and license. This requires the fork's Anki build with `anki.agent_images`.
+
+## Settings
+
 - `provider`: Agent backend selected in the Provider pulldown. `codex` uses the Codex CLI; `ollama` uses a local Ollama model; `claude` uses the Claude Code CLI.
 - `codex_path`: Optional path to the Codex CLI. Leave blank to use `/Applications/Codex.app/Contents/Resources/codex` when present, otherwise `codex` from `PATH`.
 - `codex_model`: Optional Codex model override selected from the Model pulldown. `Codex default` stores an empty value and uses Codex's default for your signed-in account.
