@@ -230,6 +230,123 @@ fn decks() {
     assert_eq!(stats.as_object().unwrap().len(), 2);
 }
 
+#[test]
+fn saving_deck_options() {
+    let (_dir, shell) = temp_shell();
+    let mut conf = ok(&shell, "getDeckConfig", json!({"deck": "Default"}));
+    conf["new"]["perDay"] = json!(37);
+    conf["rev"]["perDay"] = json!(123);
+    assert_eq!(ok(&shell, "saveDeckConfig", json!({"config": conf})), true);
+    let saved = ok(&shell, "getDeckConfig", json!({"deck": "Default"}));
+    assert_eq!(saved["new"]["perDay"], 37);
+    assert_eq!(saved["rev"]["perDay"], 123);
+    // and it's stored, not just echoed
+    let stored: anki_proto::generic::Json = shell
+        .api
+        .call(
+            "get_deck_config_legacy",
+            &anki_proto::deck_config::DeckConfigId { dcid: 1 },
+        )
+        .unwrap();
+    let stored: Value = serde_json::from_slice(&stored.json).unwrap();
+    assert_eq!(stored["new"]["perDay"], 37);
+
+    // like the add-on, ids are accepted as strings too
+    conf["id"] = json!("1");
+    conf["new"]["perDay"] = json!(5);
+    assert_eq!(ok(&shell, "saveDeckConfig", json!({"config": conf})), true);
+    assert_eq!(
+        ok(&shell, "getDeckConfig", json!({"deck": "Default"}))["new"]["perDay"],
+        5
+    );
+
+    // like the add-on, mod and usn are filled in when missing
+    let mut bare = conf.clone();
+    bare.as_object_mut().unwrap().remove("mod");
+    bare.as_object_mut().unwrap().remove("usn");
+    bare["new"]["perDay"] = json!(6);
+    assert_eq!(ok(&shell, "saveDeckConfig", json!({"config": bare})), true);
+    assert_eq!(
+        ok(&shell, "getDeckConfig", json!({"deck": "Default"}))["new"]["perDay"],
+        6
+    );
+
+    // an unknown id is refused rather than creating a new options group
+    conf["id"] = json!(424242);
+    conf["new"]["perDay"] = json!(99);
+    assert_eq!(ok(&shell, "saveDeckConfig", json!({"config": conf})), false);
+    conf["id"] = json!(0);
+    assert_eq!(ok(&shell, "saveDeckConfig", json!({"config": conf})), false);
+    assert_eq!(
+        ok(&shell, "getDeckConfig", json!({"deck": "Default"}))["new"]["perDay"],
+        6
+    );
+    assert_eq!(
+        err(&shell, "saveDeckConfig", json!({"config": {"name": "x"}})),
+        "invalid value for 'config.id': expected an integer"
+    );
+}
+
+#[test]
+fn switching_deck_options() {
+    let (_dir, shell) = temp_shell();
+    ok(&shell, "createDeck", json!({"deck": "A"}));
+    let new = ok(
+        &shell,
+        "cloneDeckConfigId",
+        json!({"name": "Parked", "cloneFrom": 1}),
+    );
+    let new_id = new.as_i64().unwrap();
+    assert!(new_id > 1, "{new}");
+    assert_eq!(
+        ok(
+            &shell,
+            "cloneDeckConfigId",
+            json!({"name": "x", "cloneFrom": 4242})
+        ),
+        false
+    );
+
+    assert_eq!(
+        ok(
+            &shell,
+            "setDeckConfigId",
+            json!({"decks": ["A"], "configId": new_id})
+        ),
+        true
+    );
+    let conf = ok(&shell, "getDeckConfig", json!({"deck": "A"}));
+    assert_eq!(conf["id"], new_id);
+    assert_eq!(conf["name"], "Parked");
+    // Default keeps its own options
+    assert_eq!(
+        ok(&shell, "getDeckConfig", json!({"deck": "Default"}))["id"],
+        1
+    );
+
+    // an unknown deck or options group changes nothing
+    for params in [
+        json!({"decks": ["A", "missing"], "configId": 1}),
+        json!({"decks": ["A"], "configId": 4242}),
+    ] {
+        assert_eq!(ok(&shell, "setDeckConfigId", params), false);
+        assert_eq!(
+            ok(&shell, "getDeckConfig", json!({"deck": "A"}))["id"],
+            new_id
+        );
+    }
+    // string ids work, as in the add-on
+    assert_eq!(
+        ok(
+            &shell,
+            "setDeckConfigId",
+            json!({"decks": ["A"], "configId": "1"})
+        ),
+        true
+    );
+    assert_eq!(ok(&shell, "getDeckConfig", json!({"deck": "A"}))["id"], 1);
+}
+
 fn ids_of_deck(shell: &Shell, name: &str) -> i64 {
     ok(shell, "deckNamesAndIds", json!({}))[name]
         .as_i64()

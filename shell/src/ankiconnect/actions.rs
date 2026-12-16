@@ -36,6 +36,9 @@ pub(crate) const NATIVE: &[&str] = &[
     "deckNameFromId",
     "getDeckStats",
     "getDeckConfig",
+    "saveDeckConfig",
+    "setDeckConfigId",
+    "cloneDeckConfigId",
     "createDeck",
     "changeDeck",
     "modelNames",
@@ -89,7 +92,6 @@ const NOT_YET: &[&str] = &[
     "areDue",
     "cardReviews",
     "clearUnusedTags",
-    "cloneDeckConfigId",
     "createModel",
     "deleteDecks",
     "exportPackage",
@@ -142,8 +144,6 @@ const NOT_YET: &[&str] = &[
     "removeEmptyNotes",
     "replaceTags",
     "replaceTagsInAllNotes",
-    "saveDeckConfig",
-    "setDeckConfigId",
     "setEaseFactors",
     "setSpecificValueOfCard",
     "sync",
@@ -188,6 +188,23 @@ pub(crate) fn run(ctx: &Ctx, name: &str, params: &Value) -> Result<Value> {
         }
         "getDeckStats" => deck_stats(ctx, &p(&["decks"], &[])?),
         "getDeckConfig" => deck_config(ctx, p(&["deck"], &[])?.str("deck")?),
+        "saveDeckConfig" => save_deck_config(ctx, p(&["config"], &[])?.object("config")?),
+        "setDeckConfigId" => {
+            let p = p(&["decks", "configId"], &[])?;
+            set_deck_config_id(
+                ctx,
+                p.list("decks")?,
+                config_id(p.get("configId"), "configId")?,
+            )
+        }
+        "cloneDeckConfigId" => {
+            let p = p(&["name"], &["cloneFrom"])?;
+            let from = match p.get("cloneFrom") {
+                Some(id) => config_id(Some(id), "cloneFrom")?,
+                None => 1,
+            };
+            clone_deck_config(ctx, p.str("name")?, from)
+        }
         "createDeck" => deck_id_or_create(ctx, p(&["deck"], &[])?.str("deck")?).map(Value::from),
         "changeDeck" => {
             let p = p(&["cards", "deck"], &[])?;
@@ -525,22 +542,108 @@ fn deck_config(ctx: &Ctx, name: &str) -> Result<Value> {
     let Some(conf_id) = deck.get("conf").and_then(Value::as_i64) else {
         return Ok(deck);
     };
-    let config = |dcid| -> Result<Option<Value>> {
-        match ctx.call(
-            "get_deck_config_legacy",
-            &anki_proto::deck_config::DeckConfigId { dcid },
-        ) {
-            Ok(json) => legacy(json).map(Some),
-            Err(err) if err.not_found => Ok(None),
-            Err(err) => Err(err),
-        }
-    };
-    let mut conf = match config(conf_id)? {
-        Some(conf) => conf,
-        None => config(1)?.ok_or("default deck options are missing")?,
-    };
+    // the backend falls back to the default group, then to built-in defaults
+    let mut conf = legacy(ctx.call(
+        "get_deck_config_legacy",
+        &anki_proto::deck_config::DeckConfigId { dcid: conf_id },
+    )?)?;
     conf["dyn"] = json!(false);
     Ok(conf)
+}
+
+/// An options group id, which the add-on takes as an integer or a string.
+fn config_id(value: Option<&Value>, name: &str) -> Result<i64> {
+    match value {
+        Some(Value::Number(n)) => n.as_i64(),
+        Some(Value::String(s)) => s.trim().parse().ok(),
+        _ => None,
+    }
+    .ok_or_else(|| super::params::invalid(name, "an integer"))
+}
+
+/// An options group in its legacy form, or `None` if there's no such group.
+fn legacy_deck_config(ctx: &Ctx, dcid: i64) -> Result<Option<Value>> {
+    let conf = match ctx.call(
+        "get_deck_config_legacy",
+        &anki_proto::deck_config::DeckConfigId { dcid },
+    ) {
+        Ok(json) => legacy(json)?,
+        Err(err) if err.not_found => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    // the backend falls back to the default group for unknown ids
+    Ok((conf["id"].as_i64() == Some(dcid)).then_some(conf))
+}
+
+fn store_deck_config(ctx: &Ctx, config: &Value) -> Result<i64> {
+    let id: anki_proto::deck_config::DeckConfigId = ctx.call(
+        "add_or_update_deck_config_legacy",
+        &anki_proto::generic::Json {
+            json: serde_json::to_vec(config).map_err(|e| Error::from(e.to_string()))?,
+        },
+    )?;
+    Ok(id.dcid)
+}
+
+/// The add-on's `saveDeckConfig`: updates an existing options group (as
+/// `getDeckConfig` returned it), or returns false for an unknown id.
+fn save_deck_config(ctx: &Ctx, config: &Map<String, Value>) -> Result<Value> {
+    let id = config_id(config.get("id"), "config.id")?;
+    if id == 0 || legacy_deck_config(ctx, id)?.is_none() {
+        return Ok(json!(false));
+    }
+    let mut config = config.clone();
+    config.insert("id".into(), json!(id));
+    // the backend sets both, but needs them present
+    config.entry("mod").or_insert(json!(0));
+    config.entry("usn").or_insert(json!(0));
+    store_deck_config(ctx, &Value::Object(config))?;
+    Ok(json!(true))
+}
+
+/// The add-on's `setDeckConfigId`. Unlike the add-on, nothing changes unless
+/// every deck and the options group exist, and filtered decks (which have
+/// no options group) are refused.
+fn set_deck_config_id(ctx: &Ctx, decks: &[Value], config_id: i64) -> Result<Value> {
+    if legacy_deck_config(ctx, config_id)?.is_none() {
+        return Ok(json!(false));
+    }
+    let names = deck_names(ctx)?;
+    let mut updated = vec![];
+    for name in decks {
+        let Some(name) = name.as_str().filter(|n| names.iter().any(|m| m == n)) else {
+            return Ok(json!(false));
+        };
+        let Some(did) = deck_id(ctx, name)? else {
+            return Ok(json!(false));
+        };
+        let mut deck = legacy(ctx.call("get_deck_legacy", &anki_proto::decks::DeckId { did })?)?;
+        if deck.get("dyn").is_some_and(super::params::truthy) {
+            return Ok(json!(false));
+        }
+        deck["conf"] = json!(config_id);
+        updated.push(deck);
+    }
+    for deck in updated {
+        ctx.run(
+            "update_deck_legacy",
+            &anki_proto::generic::Json {
+                json: serde_json::to_vec(&deck).map_err(|e| Error::from(e.to_string()))?,
+            },
+        )?;
+    }
+    Ok(json!(true))
+}
+
+/// The add-on's `cloneDeckConfigId`: a copy of an options group under a new
+/// name, returning its id, or false if there's nothing to copy.
+fn clone_deck_config(ctx: &Ctx, name: &str, from: i64) -> Result<Value> {
+    let Some(mut config) = legacy_deck_config(ctx, from)? else {
+        return Ok(json!(false));
+    };
+    config["id"] = json!(0);
+    config["name"] = json!(name);
+    Ok(json!(store_deck_config(ctx, &config)?))
 }
 
 pub(crate) fn legacy(json: anki_proto::generic::Json) -> Result<Value> {
