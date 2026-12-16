@@ -910,6 +910,7 @@ class Controller:
             chosen = values.get("provider")
             chosen = chosen if chosen in [p["value"] for p in PROVIDERS] else "codex"
             config["provider"] = chosen
+            panels.save_image_setting(config, values)
             config[f"{chosen}_model"] = str(values.get("model") or "").strip()
             self.stop.set()
             self.epoch += 1
@@ -1009,6 +1010,7 @@ class Controller:
                 value=provider,
                 notify=True,
             ),
+            panels.image_setting(config),
             field(
                 "input",
                 "model",

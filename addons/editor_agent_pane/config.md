@@ -4,6 +4,20 @@ This prototype adds an editor-side chat pane backed by the Codex CLI. Sign in to
 Codex with ChatGPT to use your ChatGPT Codex subscription entitlement instead of
 direct OpenAI API billing.
 
+## Images
+
+Ask “Add a web photo of a pear to the back” or “Generate an illustration of a
+pear cut in half.” Check the preview and choose **Apply proposal** to save the
+JPEG in Anki media. Discarding a proposal leaves collection media untouched.
+
+Anki sends the search terms to Wikimedia Commons or the illustration description
+to Codex using ChatGPT sign-in, even when the text agent is Claude or Ollama.
+The request runs before preview and can use subscription quota. Web photos
+link to their source and license. A proposal can request up to four distinct
+images. This requires the fork's Anki build with `anki.agent_images`.
+
+## Settings
+
 - `provider`: Agent backend selected in the Provider pulldown. `codex` uses the Codex CLI; `ollama` uses a local Ollama model; `claude` uses the Claude Code CLI.
 - `codex_path`: Optional path to the Codex CLI. Leave blank to use `/Applications/Codex.app/Contents/Resources/codex` when present, otherwise `codex` from `PATH`.
 - `codex_model`: Optional Codex model override selected from the Model pulldown. `Codex default` stores an empty value and uses Codex's default for your signed-in account.

@@ -14,6 +14,7 @@ from typing import AbstractSet, Any, Callable, Iterable, Iterator
 from ..charts import level_rows
 from ..core import ValidationError
 from ..generation import STRING, object_schema
+from ..illustrations import Image, illustrate, image_schema
 from ..preparation import context_bundle, pack_lesson
 from ..providers import CallTimeout, CliGenerator, GenerationStopped
 from ..telemetry import decision, request_model
@@ -296,6 +297,7 @@ class Draft:
     old_fingerprint: str = ""
     # The learner's own card this draft replaces, taking over its schedule.
     fix_card: int = 0
+    image: Image | None = None
 
     def as_dict(self) -> dict[str, Any]:
         # Checkpoints are reread in memory before a JSON save/reload. Emit the
@@ -311,6 +313,7 @@ class Draft:
             int(data.get("repair_note", 0)),
             str(data.get("old_fingerprint", "")),
             int(data.get("fix_card", 0)),
+            data.get("image"),
         )
 
     def verify(self) -> None:
@@ -788,6 +791,8 @@ def generate(
 ) -> tuple[list[Draft], dict[str, str]]:
     client = client or CliGenerator(config, stop)
     client.check_login()
+    image_prompt, writer_schema = image_schema(SCHEMA, config)
+    subjects: dict[str, str] = {}
     pending = {t.key: t for t in targets}
     drafts = []
     failures = {}
@@ -909,8 +914,8 @@ When supplying a contrast object, the TOP-LEVEL mode MUST be contrast. The neste
         }
         proposed = (
             request(
-                instructions + json.dumps(payload, ensure_ascii=False),
-                SCHEMA,
+                image_prompt + instructions + json.dumps(payload, ensure_ascii=False),
+                writer_schema,
                 "Writing sentences",
                 attempt,
                 [t["key"] for t in payload["targets"]],
@@ -929,6 +934,7 @@ When supplying a contrast object, the TOP-LEVEL mode MUST be contrast. The neste
             key = item.get("key")
             if key not in pending or key in candidates:
                 continue
+            subjects[key] = item.get("illustration", "")
             if (
                 not item.get("candidates")
                 and isinstance(item.get("reason"), str)
@@ -1135,4 +1141,7 @@ When supplying a contrast object, the TOP-LEVEL mode MUST be contrast. The neste
             on_approved(drafts.copy())
     for key in pending:
         failures[key] = pack_lesson(feedback.get(key, "No valid proposal"))
+    for index, draft in enumerate(drafts):
+        if image := illustrate(subjects.get(draft.target.key), config, stop, progress):
+            drafts[index] = replace(draft, image=image)
     return drafts, failures

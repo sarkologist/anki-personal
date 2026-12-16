@@ -4,6 +4,20 @@ Use **Tools → Chinese Frontier** to choose a deck, pause or enable automation,
 switch between Codex and Claude. The advanced settings below are available by
 editing the add-on's `meta.json` configuration, or the defaults before packaging.
 
+Choose **Answer images** in **Tools → Chinese Frontier** or **Tools → French
+Frontier**. Each language defaults to off. In the add-on config, set `images`
+to `web`, `generate` or `off` at the top level for Chinese, under `french` for
+French or under `english` for English book repairs. This requires the fork's
+build with `anki.agent_images`.
+
+The writer suggests a short English subject for concrete vocabulary. After
+review, Anki sends that subject to Commons or Codex and adds the result to
+the answer automatically. Web results link to the source and license and may
+show the wrong sense. Generation uses ChatGPT sign-in even with a Claude writer
+and costs one call against the daily limit. If an image is unavailable the
+approved text still goes through. This applies to new drafts and repairs,
+including English book repairs. Existing cards are left alone.
+
 - `provider`: `codex` (default) or `claude`. No cross-provider automatic fallback.
 - `codex_path`, `claude_path`: optional executable paths; common macOS locations
   are discovered automatically even when Anki's PATH lacks the CLI.

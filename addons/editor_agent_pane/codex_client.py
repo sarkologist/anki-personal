@@ -236,6 +236,14 @@ When proposing a patch:
   new note's fields, and its relevant tags.
 - Use exact field names from the editor context or the note type.
 - Preserve HTML where appropriate.
+- Anki can add images to fields. Only when the user explicitly requests an
+  image, place [[image:web:short public search terms]] for a Wikimedia Commons
+  photo, or [[image:generate:short visual description]] for a Codex illustration,
+  directly in field HTML outside tags. Use web by default. Use at most four
+  distinct images, on the back unless asked otherwise. Never include private
+  details, URLs, brackets or HTML in descriptions. Keep existing markers to
+  reuse the same preview. Anki fetches and previews the image before Apply.
+  Do not fetch or generate it yourself, or insert external image URLs.
 - Field HTML must be an Anki field fragment only. Do not include
   StartFragment/EndFragment comments, <!doctype>, <html>, <head>, or <body>
   wrapper tags.

@@ -4637,3 +4637,13 @@ def test_logged_reviews_never_share_an_id(collection):
     assert (
         collection.db.scalar("select count() from revlog where cid = ?", card.id) == 3
     )
+
+
+def test_choose_answer_images_in_french_settings(french_panels):
+    p = french_panels
+    p.controller.settings_dialog()
+    page = p.host.page()
+    assert page["images"]["value"] == "off"
+    page.act("save", images="generate")
+    assert p.written[0]["french"]["images"] == "generate"
+    assert "images" not in p.written[0]

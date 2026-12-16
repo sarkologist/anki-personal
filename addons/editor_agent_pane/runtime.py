@@ -100,6 +100,7 @@ from .patches import (
     SelectedTextSnapshot,
     validate_selected_text_snapshot,
 )
+from .proposal_images import import_images
 from .queue_store import (
     APPLIED,
     READY,
@@ -2005,8 +2006,7 @@ class EditorAgentPane(ThreadPanel, QWidget):
         *,
         force: bool = False,
     ) -> None:
-        """Fill the editor (after saving what was typed) rather than writing the
-        note behind its back."""
+        """Save pending typing before filling the editor."""
         if self.editor is None:
             super()._apply_note_update(thread, proposal, snapshot, patch, force=force)
             return
@@ -2058,9 +2058,9 @@ class EditorAgentPane(ThreadPanel, QWidget):
         if reason is not None:
             showWarning(reason, parent=self)
             return
-        creates = patch.note_creates
         try:
-            # With new notes, the current note is saved in the same undoable op.
+            patch = import_images(self._col(), patch, proposal.base)
+            creates = patch.note_creates
             apply_patch_to_editor(self.editor, patch, save=not creates)
         except PatchValidationError as exc:
             showWarning(str(exc), parent=self)

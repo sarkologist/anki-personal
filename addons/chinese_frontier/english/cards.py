@@ -115,7 +115,13 @@ def parse(note_fields: dict[str, str]) -> Parsed | None:
 
     The chapter is not in the fields: locate the passage in the book for it."""
     text = TEXT.fullmatch(note_fields.get("Text", ""))
-    extra = EXTRA.fullmatch(note_fields.get("Extra", ""))
+    # Keep the illustration out of the book annotation on the next repair.
+    extra_html = re.sub(
+        r'<div class="frontier-image">(?:<a [^>]*>)?<img src="agent-[0-9a-f]+[.]jpg">(?:</a>)?</div>$',
+        "",
+        note_fields.get("Extra", ""),
+    )
+    extra = EXTRA.fullmatch(extra_html)
     source = SOURCE.fullmatch(note_fields.get("source", ""))
     if not (text and extra and source):
         return None
@@ -153,7 +159,7 @@ def parse(note_fields: dict[str, str]) -> Parsed | None:
     parsed = Parsed(candidate, source["label"], int(source["page"]), source["title"])
     if render(candidate, label=parsed.label, title=parsed.title) != dict(
         Text=note_fields["Text"],
-        Extra=note_fields["Extra"],
+        Extra=extra_html,
         source=note_fields["source"],
     ):
         return None

@@ -53,6 +53,7 @@ from .patches import (
     SelectedCardSnapshot,
 )
 from .preview import PartialApplyError, apply_proposal_changes, create_preview
+from .proposal_images import image_preview, import_images
 from .queue_runner import refresh_snapshot, snapshot_note_ids
 from .queue_store import (
     APPLIED,
@@ -698,7 +699,9 @@ class ThreadPanel:
         found = self._current_proposal(thread.id)
         if found is None or snapshot is None:
             return None
-        _thread, _proposal, _snapshot, patch = found
+        _thread, proposal, _snapshot, patch = found
+        if preview := image_preview(proposal.base):
+            self._append_transcript(preview)
         # Diff against the note as it is now, which is what Apply changes.
         current = refresh_snapshot(
             snapshot, self._note_states(snapshot_note_ids(snapshot))
@@ -811,24 +814,20 @@ class ThreadPanel:
         if found is None:
             return
         thread, proposal, snapshot, patch = found
-        if isinstance(patch, MultiNotePatch):
-            if not patch.note_updates:
-                self._apply_changes(
-                    thread.id, thread.status, proposal.version, [], patch.note_creates
-                )
-            elif isinstance(snapshot, MultiCardSnapshot):
-                # The dialog's Apply checked forces when the thread is stale
-                # at click time, so an open dialog serves Apply anyway too.
+        if isinstance(patch, MultiNotePatch) and patch.note_updates:
+            if isinstance(snapshot, MultiCardSnapshot):
                 self._show_multi_proposal_dialog(
                     thread.id, snapshot, patch, proposal.version
                 )
             return
-        if not patch.has_note_update():
-            # Only new notes: nothing in the editor to save or overwrite (in Add
-            # Cards they are added directly, not filled into the editor).
-            self._apply_changes(
-                thread.id, thread.status, proposal.version, [], patch.note_creates
-            )
+        if isinstance(patch, MultiNotePatch) or not patch.has_note_update():
+            # Only new notes, including when invoked from Add Cards.
+            try:
+                creates = import_images(self._col(), patch, proposal.base).note_creates
+            except PatchValidationError as exc:
+                showWarning(str(exc), parent=self._widget())
+                return
+            self._apply_changes(thread.id, thread.status, proposal.version, [], creates)
             return
         self._apply_note_update(thread, proposal, snapshot, patch, force=force)
 
@@ -860,6 +859,7 @@ class ThreadPanel:
             self._refuse_stale(thread.id, reason)
             return
         try:
+            patch = import_images(col, patch, proposal.base)
             note = prepare_note_update(col, note_id, patch)
         except PatchValidationError as exc:
             showWarning(str(exc), parent=self._widget())
@@ -1026,6 +1026,7 @@ class ThreadPanel:
         current = refresh_snapshot(snapshot, states)
         assert isinstance(current, MultiCardSnapshot)
         try:
+            patch = import_images(col, patch, proposal.base, checked_note_ids)
             notes = prepare_multi_note_updates(
                 col,
                 current,

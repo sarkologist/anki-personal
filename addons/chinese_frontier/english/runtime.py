@@ -74,7 +74,7 @@ class Controller:
 
     def config(self) -> dict[str, Any]:
         base = mw.addonManager.getConfig(MODULE) or {}
-        return {**base, **base.get("english", {})}
+        return {**base, "images": "off", **base.get("english", {})}
 
     def cap(self) -> int:
         """English's own cap: the top-level one is Chinese's."""
@@ -347,9 +347,9 @@ class Controller:
         def work() -> tuple[Any, int]:
             generator = CliGenerator(config, stop)
             try:
-                return repair(generator, job, book), left - config[
-                    CALL_BUDGET
-                ].remaining
+                return repair(
+                    generator, job, book, config=config, stop=stop
+                ), left - config[CALL_BUDGET].remaining
             except BaseException as exc:
                 exc.calls = left - config[CALL_BUDGET].remaining  # type: ignore[attr-defined]
                 raise
@@ -391,7 +391,14 @@ class Controller:
             CollectionOp(
                 parent=mw,
                 op=lambda col: Saved(
-                    apply_repair(col, job, result.candidate, result.title, result.more),
+                    apply_repair(
+                        col,
+                        job,
+                        result.candidate,
+                        result.title,
+                        result.more,
+                        result.images,
+                    ),
                     len(result.more),
                 ),
             ).success(lambda saved: self.repaired(job, saved)).failure(
