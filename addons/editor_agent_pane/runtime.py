@@ -54,6 +54,7 @@ from .codex_client import (
     project_root_status,
     resolve_codex_path,
 )
+from .codex_models import codex_model_catalogue
 from .effort_options import (
     EFFORT_OPTIONS,
     claude_effort_options,
@@ -65,27 +66,22 @@ from .effort_options import (
     effort_value,
 )
 from .model_options import (
-    CLAUDE_MODEL_OPTIONS,
     DEFAULT_PROVIDER,
     KNOWN_PROVIDERS,
-    MODEL_OPTIONS,
     PROVIDER_CLAUDE,
     PROVIDER_CODEX,
     PROVIDER_OLLAMA,
     PROVIDER_OPTIONS,
-    model_option_index,
-    model_options_with_legacy,
-    ollama_model_option_index,
-    ollama_model_options_with_legacy,
+    fill_model_combo,
+    model_options_for,
     provider_option_index,
     provider_value,
 )
 from .note_images import collect_note_images
 from .ollama_client import (
     DEFAULT_OLLAMA_HOST,
-    discover_ollama_models,
+    discover_ollama_model_names,
     normalize_ollama_host,
-    ollama_model_names,
     resolve_ollama_path,
 )
 from .patches import (
@@ -629,6 +625,8 @@ class EditorAgentPane(ThreadPanel, QWidget):
         qconnect(self.text_splitter.splitterMoved, self._save_splitter_sizes)
         self.refresh_context_label()
         self._load_threads()
+        if embedded:
+            self._refresh_codex_models()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout()
@@ -802,6 +800,7 @@ class EditorAgentPane(ThreadPanel, QWidget):
         form.addRow("Provider", self.provider_combo)
         self.codex_path_edit = QLineEdit()
         self.codex_path_edit.setPlaceholderText(resolve_codex_path(""))
+        qconnect(self.codex_path_edit.editingFinished, self._on_codex_path_edited)
         self.codex_path_label = QLabel("Codex CLI")
         form.addRow(self.codex_path_label, self.codex_path_edit)
         self.ollama_path_edit = QLineEdit()
@@ -818,8 +817,6 @@ class EditorAgentPane(ThreadPanel, QWidget):
         form.addRow(self.claude_path_label, self.claude_path_edit)
         self.model_combo = QComboBox()
         self.model_combo.setEditable(False)
-        for label, value in MODEL_OPTIONS:
-            self.model_combo.addItem(label, value)
         qconnect(self.model_combo.currentIndexChanged, self._on_model_changed)
         model_row = QHBoxLayout()
         self.model_refresh_button = QPushButton("Refresh")
@@ -972,34 +969,21 @@ class EditorAgentPane(ThreadPanel, QWidget):
     def _set_model_choice(self, model: str) -> None:
         self._setting_model_choice = True
         try:
-            self.model_combo.clear()
             provider = self._provider()
-            if provider == PROVIDER_OLLAMA:
-                for label, value in ollama_model_options_with_legacy(
-                    model,
-                    self._ollama_models,
-                    unavailable=self._ollama_models_unavailable,
-                ):
-                    self.model_combo.addItem(label, value)
-                self.model_combo.setCurrentIndex(
-                    ollama_model_option_index(
-                        model,
-                        self._ollama_models,
-                        unavailable=self._ollama_models_unavailable,
-                    )
-                )
-            elif provider == PROVIDER_CLAUDE:
-                for label, value in model_options_with_legacy(
-                    model, CLAUDE_MODEL_OPTIONS
-                ):
-                    self.model_combo.addItem(label, value)
-                self.model_combo.setCurrentIndex(
-                    model_option_index(model, CLAUDE_MODEL_OPTIONS)
-                )
-            else:
-                for label, value in model_options_with_legacy(model):
-                    self.model_combo.addItem(label, value)
-                self.model_combo.setCurrentIndex(model_option_index(model))
+            options = model_options_for(
+                provider,
+                model,
+                self._ollama_models if provider == PROVIDER_OLLAMA else (),
+                ollama_unavailable=(
+                    provider == PROVIDER_OLLAMA and self._ollama_models_unavailable
+                ),
+                codex_models=(
+                    codex_model_catalogue.models(self.codex_path_edit.text())
+                    if provider == PROVIDER_CODEX
+                    else None
+                ),
+            )
+            fill_model_combo(self.model_combo, options, model)
         finally:
             self._setting_model_choice = False
         self._model_provider = provider
@@ -1125,11 +1109,10 @@ class EditorAgentPane(ThreadPanel, QWidget):
         self._load_instructions_for_current_choice(config)
         self._update_provider_controls()
         self.refresh_context_label()
-        if (
-            not getattr(self, "_loading_settings", False)
-            and self._provider() == PROVIDER_OLLAMA
-        ):
-            self._refresh_ollama_models()
+        if not loading:
+            if self._provider() == PROVIDER_OLLAMA:
+                self._refresh_ollama_models()
+            self._refresh_codex_models()
 
     def _update_provider_controls(self) -> None:
         provider = self._provider()
@@ -1181,6 +1164,26 @@ class EditorAgentPane(ThreadPanel, QWidget):
         label.setVisible(visible)
         field.setVisible(visible)
 
+    def _on_codex_path_edited(self) -> None:
+        if self._provider() == PROVIDER_CODEX:
+            self._set_model_choice(self._model_text())
+            self._refresh_codex_models()
+
+    def _refresh_codex_models(self) -> None:
+        if self._provider() == PROVIDER_CODEX and aqt.mw is not None:
+            codex_model_catalogue.refresh(
+                self.codex_path_edit.text(),
+                aqt.mw.taskman,
+                self._on_codex_models_updated,
+            )
+
+    def _on_codex_models_updated(self, path: str) -> None:
+        if (
+            self._provider() == PROVIDER_CODEX
+            and resolve_codex_path(self.codex_path_edit.text()) == path
+        ):
+            self._set_model_choice(self._model_text())
+
     def _refresh_ollama_models(self, show_error: bool = False) -> None:
         if self._provider() != PROVIDER_OLLAMA:
             return
@@ -1188,16 +1191,6 @@ class EditorAgentPane(ThreadPanel, QWidget):
         taskman = aqt.mw.taskman
         ollama_path = self.ollama_path_edit.text().strip()
         ollama_host = self.ollama_host_edit.text().strip()
-
-        def task() -> tuple[tuple[str, ...], str | None]:
-            try:
-                models = discover_ollama_models(
-                    ollama_path=ollama_path,
-                    ollama_host=ollama_host,
-                )
-            except Exception as exc:
-                return (), str(exc)
-            return ollama_model_names(models), None
 
         def on_done(future: Future) -> None:
             model_names, error = future.result()
@@ -1222,7 +1215,11 @@ class EditorAgentPane(ThreadPanel, QWidget):
                 if error is not None and show_error:
                     tooltip(str(error), parent=self)
 
-        taskman.run_in_background(task, on_done, uses_collection=False)
+        taskman.run_in_background(
+            lambda: discover_ollama_model_names(ollama_path, ollama_host),
+            on_done,
+            uses_collection=False,
+        )
 
     def _set_effort_choice(self, effort: str) -> None:
         options = self._effort_options_for_provider()
@@ -1364,6 +1361,7 @@ class EditorAgentPane(ThreadPanel, QWidget):
         self.refresh_context_label()
         if self._provider() == PROVIDER_OLLAMA:
             self._refresh_ollama_models()
+        self._on_codex_path_edited()
         if self.dock is not None:
             self._start_selection_context_refresh()
 

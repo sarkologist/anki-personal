@@ -53,6 +53,8 @@ from aqt.webview import AnkiWebView
 
 from . import queue_runtime
 from .card_access import CARD_ACCESS_OPTIONS, normalize_card_access
+from .codex_client import resolve_codex_path
+from .codex_models import codex_model_catalogue
 from .effort_options import (
     effort_choice_for_options,
     effort_option_index,
@@ -60,12 +62,14 @@ from .effort_options import (
     effort_options_with_legacy,
 )
 from .model_options import (
+    PROVIDER_CODEX,
     PROVIDER_OLLAMA,
     PROVIDER_OPTIONS,
+    fill_model_combo,
     model_options_for,
     provider_value,
 )
-from .ollama_client import discover_ollama_models, ollama_model_names
+from .ollama_client import discover_ollama_model_names
 from .queue_store import ANSWERED, READY, STALE, QueueTransitionError, Thread
 from .surface import surface_body
 from .thread_panel import (
@@ -169,6 +173,7 @@ def open_window(note_id: int | None = None) -> AgentQueueWindow | None:
     else:
         _window.set_note_filter(note_id)
     _window.show()
+    _window._refresh_codex_models()
     _window.raise_()
     _window.activateWindow()
     return _window
@@ -777,6 +782,7 @@ class AgentQueueWindow(ThreadPanel, QMainWindow):
         self.settings_button.setEnabled(thread.status not in CLOSED_STATUSES)
         if provider == PROVIDER_OLLAMA:
             self._ensure_ollama_models(settings)
+        self._refresh_codex_models()
 
     def _settings_provider(self) -> str:
         return provider_value(self.settings_provider_combo.currentData())
@@ -787,15 +793,15 @@ class AgentQueueWindow(ThreadPanel, QMainWindow):
             model,
             self._ollama_models,
             ollama_unavailable=self._ollama_unavailable,
+            codex_models=(
+                codex_model_catalogue.models(self._codex_path())
+                if self._settings_provider() == PROVIDER_CODEX
+                else None
+            ),
         )
-        combo = self.settings_model_combo
         filling, self._filling_settings = self._filling_settings, True
         try:
-            combo.clear()
-            for label, value in options:
-                combo.addItem(label, value)
-            values = [value for _label, value in options]
-            combo.setCurrentIndex(values.index(model) if model in values else 0)
+            fill_model_combo(self.settings_model_combo, options, model)
         finally:
             self._filling_settings = filling
 
@@ -830,11 +836,34 @@ class AgentQueueWindow(ThreadPanel, QMainWindow):
         self._fill_efforts(effort)
         if provider == PROVIDER_OLLAMA and thread is not None:
             self._ensure_ollama_models(thread.settings)
+        self._refresh_codex_models()
 
     def _on_settings_model_changed(self, _index: int = 0) -> None:
         if self._filling_settings:
             return
         self._fill_efforts(str(self.settings_effort_combo.currentData() or ""))
+
+    def _codex_path(self) -> str:
+        thread = self._settings_thread
+        paths = thread.settings.get("paths") if thread is not None else None
+        return str(paths.get("codex_path") or "") if isinstance(paths, dict) else ""
+
+    def _refresh_codex_models(self) -> None:
+        if (
+            self._settings_thread is not None
+            and self._settings_provider() == PROVIDER_CODEX
+        ):
+            codex_model_catalogue.refresh(
+                self._codex_path(), self.mw.taskman, self._on_codex_models_updated
+            )
+
+    def _on_codex_models_updated(self, path: str) -> None:
+        if (
+            self._settings_thread is not None
+            and self._settings_provider() == PROVIDER_CODEX
+            and resolve_codex_path(self._codex_path()) == path
+        ):
+            self._fill_models(str(self.settings_model_combo.currentData() or ""))
 
     def _ensure_ollama_models(self, settings: dict[str, Any]) -> None:
         if not self._ollama_discovered:
@@ -848,20 +877,15 @@ class AgentQueueWindow(ThreadPanel, QMainWindow):
         ollama_path = str(paths.get("ollama_path") or config.get("ollama_path") or "")
         ollama_host = str(paths.get("ollama_host") or config.get("ollama_host") or "")
 
-        def task() -> tuple[tuple[str, ...], bool]:
-            try:
-                models = discover_ollama_models(
-                    ollama_path=ollama_path, ollama_host=ollama_host
-                )
-            except Exception:
-                return (), True
-            return ollama_model_names(models), False
-
         def on_done(future: Future) -> None:
-            models, unavailable = future.result()
-            self._set_ollama_models(models, unavailable=unavailable)
+            models, error = future.result()
+            self._set_ollama_models(models, unavailable=error is not None)
 
-        self.mw.taskman.run_in_background(task, on_done, uses_collection=False)
+        self.mw.taskman.run_in_background(
+            lambda: discover_ollama_model_names(ollama_path, ollama_host),
+            on_done,
+            uses_collection=False,
+        )
 
     def _set_ollama_models(self, models: tuple[str, ...], *, unavailable: bool) -> None:
         self._ollama_models = tuple(models)

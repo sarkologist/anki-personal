@@ -600,6 +600,18 @@ def ollama_model_names(models: tuple[OllamaModelInfo, ...]) -> tuple[str, ...]:
     return tuple(model.name for model in models if model.name.strip())
 
 
+def discover_ollama_model_names(
+    ollama_path: str, ollama_host: str
+) -> tuple[tuple[str, ...], str | None]:
+    try:
+        models = discover_ollama_models(
+            ollama_path=ollama_path, ollama_host=ollama_host
+        )
+    except Exception as exc:
+        return (), str(exc)
+    return ollama_model_names(models), None
+
+
 def parse_ollama_list(output: str) -> tuple[OllamaModelInfo, ...]:
     models: list[OllamaModelInfo] = []
     for raw_line in output.splitlines():
