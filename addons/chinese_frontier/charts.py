@@ -35,6 +35,8 @@ AUDIT_MESSAGES = (
     "Alternative must be a competing answer",
     "Alternative has no clear judgment",
     "Missing alternatives for a contrast example",
+    "Review must check each answer in the other example",
+    "Review must confirm the explanation teaches the distinction",
     "Missing French-only context checks",
     "Invalid French-only context check",
     "Approval must cite visible French situational clues",

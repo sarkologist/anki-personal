@@ -107,7 +107,8 @@ reported it.
 
 Use **I confused it with** in **Fix this sentence...** for a word you mixed up with
 the answer. Frontier records it in `Source` and replaces the sentence with a
-reviewed contrast pair. Both words are hidden with `c1` on one card, and the back
+reviewed pair contrasting the latest word you reported with the answer. Both words
+are hidden with `c1` on one card, and the back
 explains how to tell them apart. The card keeps its history. For a note with
 character cards, the first card keeps its history and the siblings are removed.
 Earlier character reviews do not count as knowing the words. Contrast pairs are never made to rescue an

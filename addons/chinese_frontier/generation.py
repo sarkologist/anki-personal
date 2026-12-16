@@ -100,6 +100,7 @@ REVIEW_SCHEMA = object_schema(
                     "card_id": {"type": "integer"},
                     "sentence": STRING,
                     "approved": {"type": "boolean"},
+                    "explains_distinction": {"type": "boolean"},
                     "reason": STRING,
                     "search_summary": STRING,
                     "alternatives": {"type": "array", "items": ALTERNATIVE_SCHEMA},
@@ -277,6 +278,10 @@ def validate_review(
     if {unit for unit, _word in seen} != set(units):
         raise ValidationError("Alternative checks omitted a cloze or contrast example")
     contrasted = candidate.contrast.word if candidate.contrast else ""
+    if contrasted and (
+        ((0, 1), contrasted) not in seen or ((1, 1), source.word) not in seen
+    ):
+        raise ValidationError("Review must check each answer in the other example")
     if missing := [
         word
         for word in source.reported_confusions
@@ -284,6 +289,14 @@ def validate_review(
     ]:
         raise ValidationError(
             "Review must check the learner's answer: " + ", ".join(missing)
+        )
+    if (
+        contrasted
+        and review["approved"]
+        and review.get("explains_distinction") is not True
+    ):
+        raise ValidationError(
+            "Review must confirm the explanation teaches the distinction"
         )
     # Even a model's overall approval cannot override its own plausible alternative.
     return (
@@ -468,7 +481,8 @@ one lexical word; it does not grant familiarity with its characters separately.
 Each word in reported_confusions is something the learner mixes up with the target,
 whether or not it fit the rejected sentence. Test the two contrast answers against
 each other's examples, and test other reported confusions on the first example.
-Check that the explanation teaches a concrete way to distinguish the answers.
+For a contrast pair, set explains_distinction true only if the explanation teaches
+a concrete and truthful way to distinguish the answers. Otherwise set it false.
 Approve only natural everyday Chinese, correct target pinyin and accurate full
 translations, familiar context senses, and enough evidence for a LEARNER. Reject
 if ANY competing word fits both the Chinese context and visible pattern. A general
@@ -657,7 +671,8 @@ specified below. Use the supplied context_evidence to stay within established se
         elif mode == "contrast":
             instruction = """Teach the learner how to tell the target and a reported confusion apart.
 Try ONE contrast pair per target. Set mode="contrast" and supply one contrast
-object whose word is EXACTLY one of that target's reported_confusions.
+object whose word is EXACTLY the last word in that target's reported_confusions
+(the latest word the learner reported).
 The second word is clozed too, with the SAME c1 ordinal: ONE card, two examples. Give
 both natural full translations and a brief explanation of how the two words differ.
 Each blank must be recoverable from its own example: by the situation, or by a real

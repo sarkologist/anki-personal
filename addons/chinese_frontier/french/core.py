@@ -266,8 +266,7 @@ class Target:
     learner_feedback: tuple[str, ...] = ()
     avoid_words: tuple[str, ...] = ()
     rejected_sentences: tuple[str, ...] = ()
-    # Words the learner confuses with the target: the context must rule them out,
-    # and a contrast pair may test them even when unlearned.
+    # Words the learner mixes up with the target, latest report last.
     reported_confusions: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -419,8 +418,8 @@ def answers_confusion(other: Candidate, target: Target, lexicon: Lexicon) -> boo
     readings = {normalize(other.answer)} | {
         f.lemma for f in lexicon.analyses(other.answer)
     }
-    if not readings & set(target.reported_confusions):
-        raise ValidationError("Contrast pairs only answer a reported confusion")
+    if target.reported_confusions[-1] not in readings:
+        raise ValidationError("Contrast pairs must use the latest reported confusion")
     return True
 
 
@@ -636,11 +635,24 @@ def validate(
             other, replace(target, rejected_sentences=(), reported_confusions=())
         )
         other_valid = validate(other, other_target, known, lexicon, supplied)
-        if normalize(other.answer) in normalize(
-            c.sentence.replace(c.answer, "")
-        ) or answer in normalize(other.sentence.replace(other.answer, "")):
+        if (
+            normalize(other.answer) in normalize(c.sentence.replace(c.answer, ""))
+            or answer in normalize(other.sentence.replace(other.answer, ""))
+            or answer_pattern(other.answer).search(c.cue)
+            or answer_pattern(c.answer).search(other.cue)
+        ):
             raise ValidationError("Contrast reveals the other answer")
-        text = "<div>" + text + "</div><br><div>" + other_valid.text + "</div>"
+        first_cue = (
+            f'<div class="cue">Verb: {html.escape(c.cue)}</div>' if c.cue else ""
+        )
+        second_cue = (
+            f'<div class="cue">Verb: {html.escape(other.cue)}</div>'
+            if other.cue
+            else ""
+        )
+        text = (
+            f"<div>{text}{first_cue}</div><br><div>{other_valid.text}{second_cue}</div>"
+        )
         translation = (
             "<div>"
             + translation

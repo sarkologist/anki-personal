@@ -117,7 +117,7 @@ class Source:
     existing_candidate: dict[str, Any] | None = None
     existing_fingerprint: str = ""
     existing_cards: int = 0
-    # Words the learner mixes up with the target, eligible for a contrast pair.
+    # Words the learner mixes up with the target, latest report last.
     reported_confusions: tuple[str, ...] = ()
     force_repair: bool = False
     # The learner's complaints about earlier versions of this card.
@@ -309,8 +309,10 @@ def validate_candidate(
         other = candidate.contrast
         if other is None or other.word == source.word or not is_word(other.word):
             raise ValidationError("A different whole-word contrast is required")
-        if other.word not in source.reported_confusions:
-            raise ValidationError("Contrast pairs only answer a reported confusion")
+        if other.word not in source.reported_confusions[-1:]:
+            raise ValidationError(
+                "Contrast pairs must use the latest reported confusion"
+            )
         if not candidate.explanation.strip():
             raise ValidationError("Explain how to tell the two answers apart")
         other_source = Source(

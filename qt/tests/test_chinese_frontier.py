@@ -94,7 +94,10 @@ def audit_report(
 ) -> dict:
     alternatives = []
     for (example, ordinal), target in review_units(candidate, source).items():
-        word = "千" if target != "千" else "百"
+        if candidate.contrast:
+            word = candidate.contrast.word if example == 0 else source.word
+        else:
+            word = "千" if target != "千" else "百"
         fits = candidate.mode != "characters"
         alternatives.append(
             {
@@ -110,6 +113,7 @@ def audit_report(
         "card_id": source.card_id,
         "sentence": candidate.sentence,
         "approved": approved,
+        "explains_distinction": bool(candidate.explanation),
         "reason": "clear" if approved else "unnatural",
         "search_summary": "Checked the following competing answers",
         "alternatives": alternatives,
@@ -1459,6 +1463,26 @@ def test_a_character_note_can_go_straight_to_a_contrast_pair(
     assert len(prompts) == 2 and 'Set mode="contrast"' in prompts[0]
 
 
+@pytest.mark.parametrize("example", [0, 1])
+def test_chinese_contrast_audit_must_check_each_answer_in_the_other_blank(example):
+    target = replace(source(), reported_confusions=("千",))
+    c = thousand_contrast()
+    review = audit_report(target, c)
+    review["alternatives"][example]["word"] = "万"
+
+    with pytest.raises(ValidationError, match="each answer in the other example"):
+        validate_review(review, c, target)
+
+
+def test_chinese_contrast_needs_independent_approval_of_its_explanation():
+    target = replace(source(), reported_confusions=("千",))
+    c = thousand_contrast()
+    review = audit_report(target, c) | {"explains_distinction": False}
+
+    with pytest.raises(ValidationError, match="explanation teaches the distinction"):
+        validate_review(review, c, target)
+
+
 def test_contrast_needs_a_reported_competitor(lexicon: Lexicon) -> None:
     known = set(KNOWN_PAGE_WORDS) | {"千"}
     with pytest.raises(ValidationError):
@@ -1608,6 +1632,45 @@ def test_reported_confusion_becomes_one_labelled_contrast_card_keeping_history(
     )
 
 
+def test_repair_does_not_credit_old_reviews_to_the_chinese_contrast_word(
+    collection: Collection, lexicon: Lexicon
+) -> None:
+    settings, _note, _card, initial = setup_sentence(collection)
+    note_id = admit(collection, settings, {}, [initial], lexicon).admitted[0]
+    note = collection.get_note(note_id)
+    card = note.cards()[0]
+    establish(collection, card)
+    report_confusion(collection, note.id, "千")
+    target = next(
+        s for s in snapshot(collection, settings, {}).sources if s.word == "百"
+    )
+    config = {"minimum_success_days": 1}
+    result = admit(
+        collection,
+        settings,
+        config,
+        [audited_draft(target, thousand_contrast())],
+        lexicon,
+    )
+    assert result.updated == [note.id]
+
+    current = snapshot(collection, settings, config)
+    assert "百" in current.known and "千" not in current.known
+    assert "千" not in current.familiar
+    repaired = collection.get_note(note.id)
+    repaired.add_tag("leech")
+    collection.update_note(repaired)
+    assert "千" not in snapshot(collection, settings, config).familiar
+    repaired.remove_tag("leech")
+    collection.update_note(repaired)
+
+    import time
+
+    seconds_into_today = int(time.time()) + 1 - (collection.sched.day_cutoff - 86400)
+    log_review(collection, card.id, days=1, at=seconds_into_today)
+    assert "千" in snapshot(collection, settings, config).known
+
+
 @pytest.mark.parametrize("word", ["百", "hundred", ""])
 def test_reported_confusion_must_be_another_chinese_word(
     collection: Collection, lexicon: Lexicon, word: str
@@ -1633,7 +1696,18 @@ def test_draft_written_before_a_report_cannot_clear_the_confusion(
     assert "chinese-frontier::repair" in collection.get_note(note_id).tags
 
 
-def test_second_reported_confusion_keeps_the_first(
+def test_legacy_chinese_confusions_recovers_the_latest_report_from_feedback():
+    from chinese_frontier.notes import _reported_confusions
+
+    assert _reported_confusions(
+        {
+            "disambiguation": {"with": ["千", "万"]},
+            "feedback": [{"answered": word} for word in ("千", "万", "千")],
+        }
+    ) == ("万", "千")
+
+
+def test_most_recent_chinese_confusion_is_required_for_the_pair(
     collection: Collection, lexicon: Lexicon
 ) -> None:
     settings, _note, _card, initial = setup_sentence(collection)
@@ -1641,9 +1715,15 @@ def test_second_reported_confusion_keeps_the_first(
     original = collection.get_note(note_id)["Text"]
     report_confusion(collection, note_id, "千")
     report_confusion(collection, note_id, "万")
+    target = next(
+        s for s in snapshot(collection, settings, {}).sources if s.word == "百"
+    )
+    with pytest.raises(ValidationError, match="latest reported confusion"):
+        validate_candidate(thousand_contrast(), target, set(KNOWN_PAGE_WORDS), lexicon)
+
     report_confusion(collection, note_id, "千")
     target = snapshot(collection, settings, {}).sources[0]
-    assert target.reported_confusions == ("千", "万")
+    assert target.reported_confusions == ("万", "千")
     data = json.loads(collection.get_note(note_id)["Source"].replace("&quot;", '"'))
     assert data["disambiguation"]["previous_text"] == original
 

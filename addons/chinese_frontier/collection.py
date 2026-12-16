@@ -362,6 +362,20 @@ def _scan(
         logs = _card_logs(review_logs, cid, adopted)
         if folded_at := source_data.get("folded_at"):
             logs = [log for log in logs if log[0] >= folded_at]
+        contrast_at = source_data.get("contrast_at", 0)
+        contrast_logs = (
+            [log for log in logs if log[0] >= contrast_at] if contrast_at else logs
+        )
+        unreviewed_contrast = ""
+        if contrast_at and not contrast_logs:
+            unreviewed_contrast = next(
+                (
+                    word
+                    for word in source_data.get("tested_words", ())
+                    if word != source_data.get("word")
+                ),
+                "",
+            )
         live = queue != -1 or cid in fix_cards
         if adopted:
             replaced.add(int(adopted.get("card_id", 0)))
@@ -397,13 +411,14 @@ def _scan(
         if excluded:
             # Leeches are the words the learner confuses most.
             if reps > 0:
-                familiar.update(
+                words = (
                     _cloze_card_words(fields, model, ordinal)
                     if model["type"] == 1
                     else _basic_words(
                         fields, model, ordinal, decks[home]["name"], front_field
                     )[0]
                 )
+                familiar.update(word for word in words if word != unreviewed_contrast)
             if queue == -1 and nid not in seen_notes and home in scope:
                 skip("excluded or leech")
                 seen_notes.add(nid)
@@ -477,7 +492,7 @@ def _scan(
                 for word in words:
                     hsk_levels[word] = min(hsk_levels.get(word, hsk_level), hsk_level)
         if reps > 0:
-            familiar.update(words)
+            familiar.update(word for word in words if word != unreviewed_contrast)
         meaning = plain_text(fields.get("Meaning", fields.get(back_field, "")))
         if not meaning and model["type"] == 1:
             meaning = plain_text(
@@ -494,7 +509,14 @@ def _scan(
             and reps > 0
             and successful_days(logs, timing.next_day_at) >= minimum_success_days
         ):
+            contrast_established = (
+                not contrast_at
+                or successful_days(contrast_logs, timing.next_day_at)
+                >= minimum_success_days
+            )
             for word in words:
+                if not contrast_established and word != source_data.get("word"):
+                    continue
                 if word not in known:
                     known[word] = (
                         source_data.get("tested_words", {}).get(word, meaning)
@@ -832,6 +854,11 @@ def _write_candidate_fields(
         )
     )
     metadata = _json_field(note["Source"]) if preserve_source else {}
+    if other:
+        if other.word not in metadata.get("tested_words", {}):
+            metadata["contrast_at"] = int(time.time() * 1000)
+    else:
+        metadata.pop("contrast_at", None)
     metadata.update(
         card_id=source.card_id,
         note_id=source.note_id,

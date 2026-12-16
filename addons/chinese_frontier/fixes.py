@@ -422,9 +422,11 @@ def request_fix(
         feedback=entries,
     )
     if answered:
-        words = tuple(dict.fromkeys((*_reported_confusions(record), answered)))
+        prior = _reported_confusions(record)
+        words = (*(other for other in prior if other != answered), answered)
         record["disambiguation"] = {
             "with": words[0] if len(words) == 1 else list(words),
+            "latest": answered,
             "feedback": "Learner answered " + ", ".join(words) + ".",
         }
     fixes[str(card_id)] = record

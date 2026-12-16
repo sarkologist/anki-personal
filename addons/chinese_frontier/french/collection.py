@@ -334,9 +334,12 @@ def repair_count(note: Any) -> int:
     return split.repairs_since_split(json_field(note["Source"]))
 
 
-def confusions(data: dict[str, Any]) -> tuple[str, ...]:
-    """Words the learner said they confuse with the target, oldest first."""
-    return tuple(dict.fromkeys(split.answers(data)))
+def confusions(data: dict[str, Any], lexicon: Lexicon) -> tuple[str, ...]:
+    """Words the learner mixes up with the target, latest report last."""
+    answers = split.answers(
+        data, lambda word: (word, *(f.lemma for f in lexicon.analyses(word)))
+    )
+    return tuple(reversed(dict.fromkeys(reversed(answers))))
 
 
 def _other_words(words: Any, answer: AbstractSet[str]) -> list[str]:
@@ -714,14 +717,14 @@ def _fix_problem(
     return ""
 
 
-def _fix_target(record: dict[str, Any]) -> Target:
+def _fix_target(record: dict[str, Any], lexicon: Lexicon) -> Target:
     complaints, avoid, rejected = _learner_feedback(record)
     return Target(
         **record["target"],
         learner_feedback=complaints,
         avoid_words=avoid,
         rejected_sentences=rejected,
-        reported_confusions=confusions(record),
+        reported_confusions=confusions(record, lexicon),
     )
 
 
@@ -1013,7 +1016,7 @@ def snapshot(
                             learner_feedback=complaints,
                             avoid_words=avoid,
                             rejected_sentences=rejected,
-                            reported_confusions=confusions(metadata),
+                            reported_confusions=confusions(metadata, lexicon),
                         )
                         repairs[repair_target.key] = (
                             int(nid),
@@ -1026,14 +1029,22 @@ def snapshot(
             continue
         if queue == -1 or model["type"] != 1:
             continue
+        minimum_success_days = max(1, int(config.get("minimum_success_days", 2)))
+        contrast_at = metadata.get("contrast_at", 0)
+        contrast_established = (
+            not contrast_at
+            or successful_days(
+                [log for log in card_logs if log[0] >= contrast_at], timing.next_day_at
+            )
+            >= minimum_success_days
+        )
         established = (
             bool(reps)
             and not any(
                 t.casefold() in ("leech", "french-frontier::exclude")
                 for t in tags.split()
             )
-            and successful_days(card_logs, timing.next_day_at)
-            >= max(1, int(config.get("minimum_success_days", 2)))
+            and successful_days(card_logs, timing.next_day_at) >= minimum_success_days
         )
         qfmt = model["tmpls"][0]["qfmt"]
         for name, value in values.items():
@@ -1093,7 +1104,10 @@ def snapshot(
                             parts = lexicon.analyses(word)
                             covered.update((f.lemma, f.pos) for f in parts)
                             covered_forms.update(f.key for f in parts if f.pos == "VER")
-                if not established:
+                if not established or (
+                    not contrast_established
+                    and normalize(answer) != normalize(metadata.get("answer", ""))
+                ):
                     continue
                 context = plain_text(CLOZE.sub(lambda m: m[2].split("::", 1)[0], value))
                 known.learn(
@@ -1153,7 +1167,7 @@ def snapshot(
             # A stalled fix waits, suspended, until the learner cancels it.
             continue
         try:
-            fix_target = _fix_target(record)
+            fix_target = _fix_target(record, lexicon)
         except (KeyError, TypeError, ValueError):
             continue
         if fix_target.key not in keys and fix_target.key not in fixes:
@@ -1323,10 +1337,16 @@ def admit(
             "constructions": list(c.constructions),
         }
         held = _drop_hold(note, HOLD_TAG) if draft.repair_note else []
+        old = json_field(note["Source"]) if draft.repair_note else {}
         if draft.repair_note:
             # A repair keeps the complaints and the learner card it replaced.
-            old = json_field(note["Source"])
             data.update({k: old[k] for k in KEPT_METADATA if old.get(k)})
+        if c.contrast:
+            previous = (old.get("candidate") or {}).get("contrast") or {}
+            if normalize(c.contrast["answer"]) != normalize(previous.get("answer", "")):
+                data["contrast_at"] = int(time.time() * 1000)
+            elif old.get("contrast_at"):
+                data["contrast_at"] = old["contrast_at"]
         if part:
             data["split"] = waiting[draft.target.key]["split"]
         record = fixes.get(str(draft.fix_card), {}) if draft.fix_card else {}
@@ -1347,7 +1367,7 @@ def admit(
         values = {
             "Text": valid.text,
             "Translation": valid.translation,
-            "Cue": html.escape(c.cue),
+            "Cue": "" if c.contrast else html.escape(c.cue),
             "Target": html.escape(draft.target.lemma),
             "Meaning": html.escape(c.meaning) + answer_image(col, draft.image),
             "Extra": extra_field(

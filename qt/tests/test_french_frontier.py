@@ -195,6 +195,7 @@ def uncued_competitor_review():
         "context_checks": context_checks(),
         "reason": "fine",
         "search_summary": "checked",
+        "explains_distinction": True,
         "alternatives": [
             {
                 "example": 0,
@@ -221,6 +222,30 @@ def test_conjugation_blank_keeps_the_reviewers_cue_judgment():
 
     conjugation = replace(target(), kind="conjugation")
     assert validate_review(uncued_competitor_review(), candidate(), conjugation)
+
+
+def test_a_conjugation_cue_does_not_exclude_an_answer_to_the_other_example():
+    from dataclasses import asdict
+
+    from chinese_frontier.french.generation import validate_review
+
+    t = replace(target(), kind="conjugation", reported_confusions=("prends",))
+    other = replace(candidate("prends"), sentence="Je prends le train.")
+    c = replace(candidate(), mode="contrast", cue="emprunter", contrast=asdict(other))
+    review = uncued_competitor_review()
+    review["context_checks"] = context_checks("le train", "le train")
+    review["alternatives"][0].update(answer="prends", fits_context=False)
+    review["alternatives"].append(
+        {
+            **review["alternatives"][0],
+            "example": 1,
+            "answer": c.answer,
+            "fits_context": True,
+        }
+    )
+    review["explains_distinction"] = True
+
+    assert not validate_review(review, c, t)
 
 
 def test_audit_requires_alternative_checks_for_every_example():
@@ -864,6 +889,24 @@ def test_deferred_targets_do_not_hide_the_rest_of_the_frontier(tmp_path):
     assert selected and selected[0].lemma == "mot55"
 
 
+def test_french_contrast_cue_cannot_reveal_the_other_answer():
+    from dataclasses import asdict
+
+    other = replace(candidate(), cue="emprunter")
+    c = replace(
+        candidate("emprunter"),
+        sentence="emprunter le train.",
+        translation="Borrow the train.",
+        mode="contrast",
+        grammar=("inf",),
+        contrast=json.loads(json.dumps(asdict(other))),
+    )
+    known = learned("je", "le", "train", "emprunte", "emprunter")
+
+    with pytest.raises(ValidationError, match="reveals the other answer"):
+        validate(c, target(), known, dictionary())
+
+
 def test_contrast_selects_the_declared_verb_not_a_homograph():
     import json
     from dataclasses import asdict
@@ -904,7 +947,9 @@ def test_contrast_selects_the_declared_verb_not_a_homograph():
         json.loads(json.dumps(asdict(other))),
     )
     t = Target("être", "VER", "established", "conjugation", "be", 1, 10, past.key)
-    assert "{{c1::est}}" in validate(c, t, known, lex).text
+    text = validate(c, t, known, lex).text
+    assert 'Il {{c1::était}} ici.<div class="cue">Verb: être</div>' in text
+    assert 'Il {{c1::est}} ici.<div class="cue">Verb: être</div>' in text
 
 
 def test_early_stem_is_saved_for_the_final_fallback():
@@ -3940,6 +3985,15 @@ def test_french_reviewer_menu_offers_feedback_and_retries_now(collection, monkey
     )
 
 
+def test_french_confusions_keep_the_latest_report_last():
+    from chinese_frontier.french.collection import confusions
+
+    assert confusions(
+        {"feedback": [{"answered": word} for word in ("prends", "regarde", "prends")]},
+        dictionary(),
+    ) == ("regarde", "prends")
+
+
 def test_french_confusion_must_be_ruled_out(collection):
     from chinese_frontier.french.collection import record_feedback, snapshot
     from chinese_frontier.french.generation import validate_review
@@ -4037,6 +4091,26 @@ def test_french_confusion_requires_an_explained_contrast_pair(
         assert drafts == [] and t.key in failures
 
 
+@pytest.mark.parametrize("example", [0, 1])
+def test_french_contrast_audit_must_check_each_answer_in_the_other_blank(example):
+    from dataclasses import asdict
+
+    from chinese_frontier.french.generation import validate_review
+
+    t = replace(target(), reported_confusions=("prends",))
+    c = replace(candidate(), mode="contrast", contrast=asdict(candidate("prends")))
+    review = uncued_competitor_review()
+    review["context_checks"] = context_checks("le train", "le train")
+    review["alternatives"][0].update(answer="prends", fits_context=False)
+    review["alternatives"].append(
+        {**review["alternatives"][0], "example": 1, "answer": c.answer}
+    )
+    review["alternatives"][example]["answer"] = "loue"
+
+    with pytest.raises(ValidationError, match="each answer in the other example"):
+        validate_review(review, c, t)
+
+
 def test_a_reported_unlearned_verb_can_be_contrasted():
     from dataclasses import asdict, replace
 
@@ -4049,11 +4123,65 @@ def test_a_reported_unlearned_verb_can_be_contrasted():
         "meaning": "take",
     }
     c = replace(candidate(), mode="contrast", contrast=other)
-    validate(
-        c, replace(target(), reported_confusions=("prendre",)), known, dictionary()
-    )
+    t = replace(target(), reported_confusions=("prendre",))
+    validate(c, t, known, dictionary())
+    with pytest.raises(ValidationError, match="latest reported confusion"):
+        validate(
+            c,
+            replace(t, reported_confusions=("prendre", "regarde")),
+            known,
+            dictionary(),
+        )
     with pytest.raises(ValidationError, match="established"):
         validate(c, target(), known, dictionary())
+
+
+def test_repair_does_not_credit_old_reviews_to_the_french_contrast_word(collection):
+    import time
+    from dataclasses import asdict
+
+    from chinese_frontier.french.collection import admit, record_feedback, snapshot
+
+    settings, note = admitted_french_note(collection, candidate())
+    card = note.cards()[0]
+    card.reps = 1
+    collection.update_card(card)
+    log_review(collection, card.id, days=2)
+    record_feedback(collection, note.id, answered="prends")
+    other = replace(
+        candidate("prends"),
+        sentence="Je prends le train.",
+        translation="I take the train.",
+        meaning="take",
+    )
+    c = replace(
+        candidate(),
+        sentence="Le train, je emprunte.",
+        mode="contrast",
+        explanation="Taking a train means riding it; borrowing means getting temporary use of it.",
+        contrast=json.loads(json.dumps(asdict(other))),
+    )
+    draft = repair_draft(collection, settings, c)
+    review = draft.audit["review"]
+    review["explains_distinction"] = True
+    review["context_checks"] = context_checks("Le train", "le train")
+    review["alternatives"][0]["answer"] = "prends"
+    review["alternatives"].append(
+        {**review["alternatives"][0], "example": 1, "answer": c.answer}
+    )
+    config = {"minimum_success_days": 1}
+    assert admit(collection, settings, config, [draft], dictionary()).admitted == [
+        note.id
+    ]
+
+    known = snapshot(collection, settings, config, dictionary()).known
+    assert "emprunte" in known.surfaces and "prends" not in known.surfaces
+
+    seconds_into_today = int(time.time()) + 1 - (collection.sched.day_cutoff - 86400)
+    log_review(collection, card.id, days=1, at=seconds_into_today)
+    assert (
+        "prends" in snapshot(collection, settings, config, dictionary()).known.surfaces
+    )
 
 
 def test_french_repair_leaves_a_card_the_learner_suspended_suspended(collection):

@@ -175,9 +175,20 @@ def reported_confusions(fields: dict[str, str]) -> tuple[str, ...]:
 
 def _reported_confusions(data: dict[str, Any]) -> tuple[str, ...]:
     reported = data.get("disambiguation", {})
-    words = reported.get("with", ()) if isinstance(reported, dict) else ()
+    if not isinstance(reported, dict):
+        return ()
+    words = reported.get("with", ())
     words = (words,) if isinstance(words, str) else words
-    return tuple(dict.fromkeys(w for w in words if isinstance(w, str) and is_word(w)))
+    ordered = dict.fromkeys(w for w in words if isinstance(w, str) and is_word(w))
+    # Old metadata kept the first occurrence of each word. Recover the most
+    # recent reports from feedback without bringing back words removed by a split.
+    entries = data.get("feedback")
+    if "latest" not in reported and isinstance(entries, list):
+        for entry in entries:
+            word = entry.get("answered") if isinstance(entry, dict) else None
+            if isinstance(word, str) and word in ordered:
+                ordered[word] = ordered.pop(word)
+    return tuple(ordered)
 
 
 def learner_feedback(

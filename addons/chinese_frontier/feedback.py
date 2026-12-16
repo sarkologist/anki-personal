@@ -240,12 +240,14 @@ def _record_confusion(note: Any, word: str) -> None:
     data = _json_field(note["Source"])
     if not is_word(word) or word == data.get("word"):
         raise ValueError("Enter the other Chinese word you answered")
-    words = tuple(dict.fromkeys((*reported_confusions(dict(note.items())), word)))
+    prior = reported_confusions(dict(note.items()))
+    words = (*(other for other in prior if other != word), word)
     previous = data.get("disambiguation")
     previous = previous if isinstance(previous, dict) else {}
     data["disambiguation"] = {
         **previous,
         "with": words[0] if len(words) == 1 else list(words),
+        "latest": word,
         "feedback": "Learner answered " + ", ".join(words) + ".",
         "previous_text": previous.get("previous_text", note["Text"]),
     }

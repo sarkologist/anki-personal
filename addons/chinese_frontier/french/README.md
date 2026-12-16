@@ -172,8 +172,8 @@ repairs. Until the new sentence passes review, the card stays suspended and tagg
 listed from the main screen's "French Frontier: N cards need your attention" (see
 the Chinese README). After three repairs the note is tagged `french-frontier::manual` for you to
 edit instead. "I'm confusing it with" records the word you mix up with the answer
-and requests a **Disambiguation** card with a contrast pair and an explanation.
-The second answer can be a word you have yet to learn. The rest of both sentences
+and requests a **Disambiguation** card contrasting the latest word you reported
+with the answer. The card explains how to tell them apart. The second answer can be a word you have yet to learn. The rest of both sentences
 must be established. The repair stays pending until a pair passes review. Repairs
 preserve card IDs/history/scheduling, reject concurrent edits, and consume no new
 slot because this implementation keeps exactly one card per note. Originals never
