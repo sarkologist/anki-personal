@@ -31,7 +31,7 @@ INPUTS = ("flag", "words", "text")
 # The dialog's structured fields, which comments often restate.
 FIELDS = {
     "avoid_words": ("Words to avoid", "words"),
-    "answered": ("I answered", "words"),
+    "answered": ("I confused it with", "words"),
 }
 BATCH = 20
 INTERVAL = 600

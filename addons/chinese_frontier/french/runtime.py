@@ -982,7 +982,7 @@ class Controller:
                 "input",
                 "answered",
                 label=f"I'm confusing {answer} with",
-                placeholder="The new sentence will rule it out",
+                placeholder="Word to contrast with the answer",
             ),
             *edits,
             field("textarea", "note", placeholder="Anything else", rows=3),

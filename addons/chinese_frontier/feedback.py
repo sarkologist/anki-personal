@@ -225,7 +225,7 @@ def dismiss_handover(col: Collection, note_id: int) -> OpChanges:
 
 
 def report_confusion(col: Collection, note_id: int, word: str) -> OpChanges:
-    """Record the word the learner answered instead; the repair must rule it out."""
+    """Record a word the learner mixes up with the target for a contrast pair."""
     note = col.get_note(NoteId(note_id))
     if GENERATED_TAG not in note.tags or note.note_type()["name"] != MODEL_NAME:
         raise ValueError("Only generated Chinese Frontier notes can record a confusion")

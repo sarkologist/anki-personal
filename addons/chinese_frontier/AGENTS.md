@@ -1,8 +1,8 @@
 # Chinese cloze feedback
 
 - Treat a learner's plausible competing answer as evidence that the card needs a clearer distinction, even if the original sentence is grammatical.
-- A reported confusion rejects the sentence; the new sentence's context must rule the learner's word out, and the reviewer must test that word. It is available on character-card notes too. Record the learner's word as `disambiguation.with` in the `Source` metadata.
-- Only when no single sentence passes may a reported confusion become a contrast pair: short examples side by side, whole competing words clozed with the same ordinal, editing the existing note so one card and its scheduling history are preserved. On a note with character cards, a new character sentence is tried first; a pair then keeps the first card and deletes its siblings, and that card's earlier character answers never become whole-word evidence (`Source.folded_at`).
+- A reported confusion rejects the sentence and requires a reviewed contrast pair with a word the learner supplied, even when that word was an incorrect answer. The generation and admission checks enforce the pair. Record the reported word as `disambiguation.with` in `Source`.
+- A contrast pair has short examples side by side, whole competing words clozed with the same ordinal, and an explanation of the distinction. Editing the existing note keeps its first card and its scheduling history. On a note with character cards, the siblings are removed and earlier character answers never become whole-word evidence (`Source.folded_at`).
 - A contrast pair's explanation teaches how its two words differ, so a real usage difference it states (register, collocation, what each word can describe) may rule the other word out of an example. It must be true of everyday Chinese; outside contrast pairs, never rely on one.
 - Contrast pairs answer reported confusions only. Never use one to make an ambiguous example unambiguous, and never pair the target with a word the learner did not supply.
 - Make the distinguishing relation visible in the Chinese context. Connector examples should distinguish contrast, cause, or an outcome holding across alternatives; an English hint alone does not establish that relation.
@@ -28,7 +28,7 @@
 # French feedback
 
 - French generated notes keep learner feedback in `Source.feedback`, read by the shared `_learner_feedback`. The learner fields ride on `french.core.Target` but stay out of its key and its stored `target` metadata; a draft whose target feedback differs from the current note is stale.
-- A reported confusion (`answered` in a feedback entry) rejects the sentence; the new context must rule that word out and the reviewer must test it exactly as written. A contrast pair against it (by surface or lemma) is allowed but not required, and that word may be unlearned (`validate(..., supplied=True)` skips only its own grammar and meaning checks); its context words must still be established. Without one, French contrast pairs stay free.
+- A reported confusion (`answered` in a feedback entry) rejects the sentence and requires a contrast pair against the reported surface or lemma, with an explanation of the distinction. The generation and draft verification checks enforce the pair. The reported word may be unlearned (`validate(..., supplied=True)` skips only its own grammar and meaning checks), while its context words must still be established. Without a reported confusion, French can still contrast established words.
 
 # Splitting a card
 

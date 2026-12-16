@@ -3971,6 +3971,72 @@ def test_french_confusion_must_be_ruled_out(collection):
         record_feedback(collection, note.id, answered="deux mots")
 
 
+@pytest.mark.parametrize(
+    "mode, explanation, accepted",
+    [
+        ("word", "", False),
+        ("contrast", "", False),
+        (
+            "contrast",
+            "Taking a train means riding it. Borrowing means getting temporary use of it.",
+            True,
+        ),
+    ],
+)
+def test_french_confusion_requires_an_explained_contrast_pair(
+    mode, explanation, accepted
+):
+    from dataclasses import asdict
+    from threading import Event
+
+    from chinese_frontier.french.generation import candidate_hash, generate
+
+    t = replace(target(), reported_confusions=("prends",))
+    c = candidate()
+    review = uncued_competitor_review()
+    review["alternatives"][0].update(answer="prends", fits_context=False)
+    if mode == "contrast":
+        other = replace(
+            candidate("prends"),
+            sentence="Je prends le train.",
+            translation="I take the train.",
+            meaning="take",
+        )
+        c = replace(c, mode=mode, explanation=explanation, contrast=asdict(other))
+        review["context_checks"] = context_checks("le train", "le train")
+        review["alternatives"].append(
+            {**review["alternatives"][0], "example": 1, "answer": c.answer}
+        )
+    proposal = json.loads(json.dumps(asdict(c)))
+    review.update(key=t.key, fingerprint=candidate_hash(Candidate.read(proposal)))
+
+    class Client:
+        def check_login(self):
+            pass
+
+        def request(self, prompt, schema):
+            return {
+                "proposals": [{"key": t.key, "candidates": [proposal]}],
+                "reviews": [review],
+            }
+
+    drafts, failures = generate(
+        [t],
+        learned("je", "le", "train", "regarde", "parle"),
+        dictionary(),
+        {},
+        Event(),
+        Client(),
+    )
+
+    if accepted:
+        assert not failures and len(drafts) == 1
+        assert drafts[0].candidate.explanation == explanation
+        drafts[0].verify()
+    else:
+        assert drafts == [] and t.key in failures
+
+
 def test_a_reported_unlearned_verb_can_be_contrasted():
     from dataclasses import asdict, replace
 

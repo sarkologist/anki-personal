@@ -744,8 +744,8 @@ class Controller:
             field(
                 "input",
                 "answered",
-                label="I answered",
-                placeholder="The new sentence will rule it out",
+                label="I confused it with",
+                placeholder="Word to contrast with the answer",
             ),
             *edits,
             field("textarea", "note", placeholder="Anything else", rows=3),
