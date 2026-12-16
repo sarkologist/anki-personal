@@ -193,7 +193,37 @@ def _taken(col: Collection, own: str) -> set[str]:
     return (keys | set(waiting_parts(col, STORE))) - {own}
 
 
-def _apply(col: Collection, request: Request, plan: Plan) -> SplitResult:
+def _covered_answers(
+    lexicon: Lexicon, parts: list[Part], request: Request
+) -> list[str]:
+    """Feedback now taught by a part. A conjugation covers only its own form."""
+    vocabulary = {
+        (part.word, part.target["pos"])
+        for part in parts
+        if part.target["kind"] == "vocabulary"
+    }
+    lemmas = {lemma for lemma, _pos in vocabulary}
+    form_keys = {
+        part.target["form_key"]
+        for part in parts
+        if part.target["kind"] == "conjugation"
+    }
+    return [
+        word
+        for word in dict.fromkeys(
+            e["answered"] for e in request.feedback if e.get("answered")
+        )
+        if word in lemmas
+        or any(
+            (form.lemma, form.pos) in vocabulary or form.key in form_keys
+            for form in lexicon.analyses(word)
+        )
+    ]
+
+
+def _apply(
+    lexicon: Lexicon, col: Collection, request: Request, plan: Plan
+) -> SplitResult:
     fixes = dict(col.get_config(FIXES, {}))
     note = None
     if request.of_fix:
@@ -230,6 +260,7 @@ def _apply(col: Collection, request: Request, plan: Plan) -> SplitResult:
             key=kept.key,
             split={
                 **split.record(parts, request),
+                "covered_answers": _covered_answers(lexicon, parts, request),
                 "replaced": [*replaced, [old.get("lemma", ""), old.get("pos", "")]],
             },
         )
@@ -270,5 +301,5 @@ def language(lexicon: Lexicon) -> split.Language:
         ("lemma", "pos", "definition", "form"),
         partial(_requests, lexicon),
         partial(_read, lexicon),
-        _apply,
+        partial(_apply, lexicon),
     )

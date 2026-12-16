@@ -225,7 +225,7 @@ def dismiss_handover(col: Collection, note_id: int) -> OpChanges:
 
 
 def report_confusion(col: Collection, note_id: int, word: str) -> OpChanges:
-    """Record the word the learner answered instead; the repair must rule it out."""
+    """Record a word the learner mixes up with the target for a contrast pair."""
     note = col.get_note(NoteId(note_id))
     if GENERATED_TAG not in note.tags or note.note_type()["name"] != MODEL_NAME:
         raise ValueError("Only generated Chinese Frontier notes can record a confusion")
@@ -240,12 +240,14 @@ def _record_confusion(note: Any, word: str) -> None:
     data = _json_field(note["Source"])
     if not is_word(word) or word == data.get("word"):
         raise ValueError("Enter the other Chinese word you answered")
-    words = tuple(dict.fromkeys((*reported_confusions(dict(note.items())), word)))
+    prior = reported_confusions(dict(note.items()))
+    words = (*(other for other in prior if other != word), word)
     previous = data.get("disambiguation")
     previous = previous if isinstance(previous, dict) else {}
     data["disambiguation"] = {
         **previous,
         "with": words[0] if len(words) == 1 else list(words),
+        "latest": word,
         "feedback": "Learner answered " + ", ".join(words) + ".",
         "previous_text": previous.get("previous_text", note["Text"]),
     }

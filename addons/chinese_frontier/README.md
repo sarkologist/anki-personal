@@ -105,16 +105,13 @@ Only words you could answer count as competitors: known words, words with a revi
 card and confusions you reported. A word containing the target counts only if you
 reported it.
 
-A confusion you report (**I answered** in **Fix this sentence...**) is recorded in
-the note's `Source` field and rejects the sentence. The new sentence's context must
-rule the word out, and the reviewer must test it as an alternative. Only if no single
-sentence passes may the note become a pair contrasting the two words, both hidden
-with `c1` on one card that keeps its history. A note with character cards first gets
-a new character sentence; only if that fails does it become a pair, keeping its first
-card and losing the others, and that card's earlier character answers no longer count
-as knowing the words. The pair's explanation says how the words differ, so a real
-usage difference, such as 著名 not describing faults, may tell its examples apart; a
-single sentence may not rely on one. Contrast pairs are never made to rescue an
+Use **I confused it with** in **Fix this sentence...** for a word you mixed up with
+the answer. Frontier records it in `Source` and replaces the sentence with a
+reviewed pair contrasting the latest word you reported with the answer. Both words
+are hidden with `c1` on one card, and the back
+explains how to tell them apart. The card keeps its history. For a note with
+character cards, the first card keeps its history and the siblings are removed.
+Earlier character reviews do not count as knowing the words. Contrast pairs are never made to rescue an
 ambiguous example without a reported confusion. If nothing passes review, the existing
 card is kept and the attempt is logged. Older contrast pairs made without a reported
 confusion are reduced to their first example once and re-audited.

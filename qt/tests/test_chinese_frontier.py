@@ -94,7 +94,10 @@ def audit_report(
 ) -> dict:
     alternatives = []
     for (example, ordinal), target in review_units(candidate, source).items():
-        word = "千" if target != "千" else "百"
+        if candidate.contrast:
+            word = candidate.contrast.word if example == 0 else source.word
+        else:
+            word = "千" if target != "千" else "百"
         fits = candidate.mode != "characters"
         alternatives.append(
             {
@@ -110,6 +113,7 @@ def audit_report(
         "card_id": source.card_id,
         "sentence": candidate.sentence,
         "approved": approved,
+        "explains_distinction": bool(candidate.explanation),
         "reason": "clear" if approved else "unnatural",
         "search_summary": "Checked the following competing answers",
         "alternatives": alternatives,
@@ -1407,41 +1411,21 @@ def thousand_contrast() -> Candidate:
     )
 
 
-def test_reported_confusion_needs_a_sentence_that_rules_it_out(
+def test_reported_confusion_defers_when_writer_only_offers_single_sentence(
     tmp_path: Path, lexicon: Lexicon, monkeypatch
 ) -> None:
     target = replace(source(), reported_confusions=("千",))
     single = candidate("这本书有百页。")
-    prompts = fake_generator(
-        monkeypatch,
-        lexicon,
-        [
-            {"proposals": [{"card_id": 1, "candidates": [asdict(single)]}]},
-            {"reviews": [audit_report(target, single)]},
-        ],
-    )
-    result = generate([target], KNOWN_PAGE_WORDS, {}, tmp_path, Event())
-    # One sentence whose context rules the confusion out; no forced pair.
-    assert len(prompts) == 2
-    assert "rule each one out" in prompts[0] and "千" in prompts[0]
-    assert "test every one of them" in prompts[1]
-    assert result.drafts[0].candidate == single
-    # The reviewer must test the word the learner answered.
-    other = replace(target, reported_confusions=("万",))
-    with pytest.raises(ValidationError, match="learner's answer: 万"):
-        validate_review(audit_report(other, single), single, other)
+    responses = {
+        "proposals": [{"card_id": 1, "candidates": [asdict(single)]}],
+        "reviews": [audit_report(target, single)],
+    }
+    prompts = fake_generator(monkeypatch, lexicon, [responses] * 2)
 
-
-def test_confusion_falls_back_to_a_contrast_pair(
-    tmp_path: Path, lexicon: Lexicon, monkeypatch
-) -> None:
-    target = replace(source("学生"), reported_confusions=("学者",))
-    empty = {"proposals": [{"card_id": 1, "candidates": []}]}
-    prompts = fake_generator(monkeypatch, lexicon, [empty] * 3)
     result = generate([target], KNOWN_PAGE_WORDS, {}, tmp_path, Event())
-    assert len(prompts) == 3 and result.drafts == []
-    assert 'mode="contrast"' in prompts[1] and "学者" in prompts[1]
-    assert target.key in result.deferred
+
+    assert result.drafts == [] and target.key in result.deferred
+    assert all('Set mode="contrast"' in prompt for prompt in prompts)
 
 
 def student_contrast() -> Candidate:
@@ -1462,27 +1446,41 @@ STAGED_CHARACTERS = {
 
 
 @pytest.mark.parametrize("note", [{"existing_cards": 2}, STAGED_CHARACTERS])
-def test_a_character_note_tries_characters_before_a_contrast_pair(
+def test_a_character_note_can_go_straight_to_a_contrast_pair(
     tmp_path: Path, monkeypatch, note: dict
 ) -> None:
     lexicon = Lexicon({"有", "一", "页", "学", "生", "学生", "学者"})
     target = replace(source("学生"), reported_confusions=("学者",), **note)
     c = student_contrast()
-    empty = {"proposals": [{"card_id": 1, "candidates": []}]}
+    proposal = {"proposals": [{"card_id": 1, "candidates": [asdict(c)]}]}
     prompts = fake_generator(
-        monkeypatch,
-        lexicon,
-        [
-            empty,
-            empty,
-            {"proposals": [{"card_id": 1, "candidates": [asdict(c)]}]},
-            {"reviews": [audit_report(target, c)]},
-        ],
+        monkeypatch, lexicon, [proposal, {"reviews": [audit_report(target, c)]}]
     )
+
     result = generate([target], KNOWN_PAGE_WORDS, {}, tmp_path, Event())
-    assert 'mode="characters"' in prompts[1]
-    assert 'mode="contrast"' in prompts[2]
+
     assert [d.candidate for d in result.drafts] == [c]
+    assert len(prompts) == 2 and 'Set mode="contrast"' in prompts[0]
+
+
+@pytest.mark.parametrize("example", [0, 1])
+def test_chinese_contrast_audit_must_check_each_answer_in_the_other_blank(example):
+    target = replace(source(), reported_confusions=("千",))
+    c = thousand_contrast()
+    review = audit_report(target, c)
+    review["alternatives"][example]["word"] = "万"
+
+    with pytest.raises(ValidationError, match="each answer in the other example"):
+        validate_review(review, c, target)
+
+
+def test_chinese_contrast_needs_independent_approval_of_its_explanation():
+    target = replace(source(), reported_confusions=("千",))
+    c = thousand_contrast()
+    review = audit_report(target, c) | {"explains_distinction": False}
+
+    with pytest.raises(ValidationError, match="explanation teaches the distinction"):
+        validate_review(review, c, target)
 
 
 def test_contrast_needs_a_reported_competitor(lexicon: Lexicon) -> None:
@@ -1634,6 +1632,45 @@ def test_reported_confusion_becomes_one_labelled_contrast_card_keeping_history(
     )
 
 
+def test_repair_does_not_credit_old_reviews_to_the_chinese_contrast_word(
+    collection: Collection, lexicon: Lexicon
+) -> None:
+    settings, _note, _card, initial = setup_sentence(collection)
+    note_id = admit(collection, settings, {}, [initial], lexicon).admitted[0]
+    note = collection.get_note(note_id)
+    card = note.cards()[0]
+    establish(collection, card)
+    report_confusion(collection, note.id, "千")
+    target = next(
+        s for s in snapshot(collection, settings, {}).sources if s.word == "百"
+    )
+    config = {"minimum_success_days": 1}
+    result = admit(
+        collection,
+        settings,
+        config,
+        [audited_draft(target, thousand_contrast())],
+        lexicon,
+    )
+    assert result.updated == [note.id]
+
+    current = snapshot(collection, settings, config)
+    assert "百" in current.known and "千" not in current.known
+    assert "千" not in current.familiar
+    repaired = collection.get_note(note.id)
+    repaired.add_tag("leech")
+    collection.update_note(repaired)
+    assert "千" not in snapshot(collection, settings, config).familiar
+    repaired.remove_tag("leech")
+    collection.update_note(repaired)
+
+    import time
+
+    seconds_into_today = int(time.time()) + 1 - (collection.sched.day_cutoff - 86400)
+    log_review(collection, card.id, days=1, at=seconds_into_today)
+    assert "千" in snapshot(collection, settings, config).known
+
+
 @pytest.mark.parametrize("word", ["百", "hundred", ""])
 def test_reported_confusion_must_be_another_chinese_word(
     collection: Collection, lexicon: Lexicon, word: str
@@ -1659,7 +1696,18 @@ def test_draft_written_before_a_report_cannot_clear_the_confusion(
     assert "chinese-frontier::repair" in collection.get_note(note_id).tags
 
 
-def test_second_reported_confusion_keeps_the_first(
+def test_legacy_chinese_confusions_recovers_the_latest_report_from_feedback():
+    from chinese_frontier.notes import _reported_confusions
+
+    assert _reported_confusions(
+        {
+            "disambiguation": {"with": ["千", "万"]},
+            "feedback": [{"answered": word} for word in ("千", "万", "千")],
+        }
+    ) == ("万", "千")
+
+
+def test_most_recent_chinese_confusion_is_required_for_the_pair(
     collection: Collection, lexicon: Lexicon
 ) -> None:
     settings, _note, _card, initial = setup_sentence(collection)
@@ -1667,9 +1715,15 @@ def test_second_reported_confusion_keeps_the_first(
     original = collection.get_note(note_id)["Text"]
     report_confusion(collection, note_id, "千")
     report_confusion(collection, note_id, "万")
+    target = next(
+        s for s in snapshot(collection, settings, {}).sources if s.word == "百"
+    )
+    with pytest.raises(ValidationError, match="latest reported confusion"):
+        validate_candidate(thousand_contrast(), target, set(KNOWN_PAGE_WORDS), lexicon)
+
     report_confusion(collection, note_id, "千")
     target = snapshot(collection, settings, {}).sources[0]
-    assert target.reported_confusions == ("千", "万")
+    assert target.reported_confusions == ("万", "千")
     data = json.loads(collection.get_note(note_id)["Source"].replace("&quot;", '"'))
     assert data["disambiguation"]["previous_text"] == original
 
@@ -1801,7 +1855,7 @@ def test_a_contrast_pair_replacing_character_cards_keeps_the_first_card(
     assert card.question().count('class="cloze"') == 2
 
 
-def test_only_a_contrast_pair_may_replace_character_cards(
+def test_old_single_sentence_draft_cannot_replace_character_cards_after_confusion(
     collection: Collection,
 ) -> None:
     settings, note_id, _first_id, repair = held_character_note(collection)
@@ -1810,7 +1864,7 @@ def test_only_a_contrast_pair_may_replace_character_cards(
     draft.audit["checks"][0]["review"]["alternatives"][0]["word"] = "学者"
     result = admit(collection, settings, {}, [draft], collection_lexicon())
     assert result.rejected == {
-        repair.key: "Repair would delete an existing sibling card"
+        repair.key: "A reported confusion requires a contrast pair"
     }
     assert len(collection.get_note(note_id).cards()) == 2
 
@@ -3103,44 +3157,30 @@ def test_draft_written_before_more_fix_feedback_is_stale(
     assert collection.get_config(FIXES_KEY)
 
 
-def test_reported_confusion_on_a_fix_needs_no_contrast(
-    collection: Collection, lexicon: Lexicon
-) -> None:
-    settings, _note, card, _sibling = setup_fix(collection)
-    fix(collection, card.id, answered="千")
-    target = snapshot(collection, settings, {}).sources[0]
-    single = admit(
-        collection,
-        settings,
-        {},
-        [audited_draft(target, candidate("这本书有百页。"))],
-        lexicon,
-    )
-    assert len(single.admitted) == 1
-    adopted = collection.get_note(single.admitted[0])
-    assert stored_source(adopted)["disambiguation"]["with"] == "千"
-    assert adopted["CardKind"] == ""
-
-
-def test_fix_source_reaches_writer_with_the_confusion(
+def test_fix_source_reaches_writer_and_admits_a_disambiguation_card(
     collection: Collection, tmp_path: Path, lexicon: Lexicon, monkeypatch
 ) -> None:
     settings, _note, card, _sibling = setup_fix(collection)
     fix(collection, card.id, answered="千", note="the number was unclear")
     target = snapshot(collection, settings, {}).sources[0]
-    single = candidate("这本书有百页。")
+    c = thousand_contrast()
     prompts = fake_generator(
         monkeypatch,
         lexicon,
         [
-            {"proposals": [{"card_id": card.id, "candidates": [asdict(single)]}]},
-            {"reviews": [audit_report(target, single)]},
+            {"proposals": [{"card_id": card.id, "candidates": [asdict(c)]}]},
+            {"reviews": [audit_report(target, c)]},
         ],
     )
-    result = generate([target], KNOWN_PAGE_WORDS, {}, tmp_path, Event())
-    assert "rule each one out" in prompts[0] and "千" in prompts[0]
+    drafts = generate([target], KNOWN_PAGE_WORDS, {}, tmp_path, Event()).drafts
+    result = admit(collection, settings, {}, drafts, lexicon)
+
+    assert 'Set mode="contrast"' in prompts[0] and "千" in prompts[0]
     assert all("the number was unclear" in prompt for prompt in prompts)
-    assert result.drafts[0].candidate == single
+    assert len(result.admitted) == 1
+    adopted = collection.get_note(result.admitted[0])
+    assert stored_source(adopted)["disambiguation"]["with"] == "千"
+    assert adopted["CardKind"] == "Disambiguation"
 
 
 def swapped(collection: Collection, lexicon: Lexicon):

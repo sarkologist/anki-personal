@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from threading import Event
 from typing import Any
@@ -114,17 +114,25 @@ def repairs_since_split(data: dict[str, Any]) -> int:
     return len(entries) - _through_split(entries)
 
 
-def answers(data: dict[str, Any]) -> list[str]:
+def answers(
+    data: dict[str, Any], readings: Callable[[str], Iterable[str]]
+) -> list[str]:
     """Words the learner answered instead. One that got its own card in the
     split counts only if reported again: a contrast pair would join them."""
     entries = _entries(data)
     through = _through_split(entries)
     part = data.get("split")
-    words = part.get("words", []) if isinstance(part, dict) else []
+    part = part if isinstance(part, dict) else {}
+    covered = set(part.get("covered_answers", ()))
+    words = set(part.get("words", ())) if "covered_answers" not in part else set()
     return [
-        str(e["answered"])
+        word
         for i, e in enumerate(entries)
-        if e.get("answered") and (i >= through or e["answered"] not in words)
+        if (word := str(e.get("answered") or ""))
+        and (
+            i >= through
+            or (word not in covered and (not words or words.isdisjoint(readings(word))))
+        )
     ]
 
 

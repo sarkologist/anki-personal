@@ -696,6 +696,29 @@ def test_a_french_split_keeps_the_note_and_adds_a_new_one(collection):
     assert after.repairs == {} and after.splits == {}
 
 
+def test_french_split_drops_an_inflected_confusion_that_gets_its_own_card(collection):
+    take = {"lemma": "prendre", "pos": "VER", "definition": "to take", "form": ""}
+    settings, _note, result = split_french(
+        collection, BORROW, take, reasons=("split",), answered="prends"
+    )
+    assert [part.word for part in result.parts] == ["emprunter", "prendre"]
+    ((_, _, kept),) = fr_snapshot(collection, settings).repairs.values()
+    assert kept.reported_confusions == ()
+
+
+def test_a_french_split_to_one_verb_form_keeps_confusion_with_a_different_form(
+    collection,
+):
+    present = "prends|prendre|VER|ind:pre:1:s"
+    take = {"lemma": "prendre", "pos": "VER", "definition": "to take", "form": present}
+    settings, _note, result = split_french(
+        collection, BORROW, take, reasons=("split",), answered="prenions"
+    )
+    assert [part.word for part in result.parts] == ["emprunter", "prendre"]
+    ((_, _, kept),) = fr_snapshot(collection, settings).repairs.values()
+    assert kept.reported_confusions == ("prenions",)
+
+
 def test_a_french_part_must_come_from_the_card_and_the_dictionary(
     collection,
 ):

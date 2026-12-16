@@ -171,11 +171,10 @@ repairs. Until the new sentence passes review, the card stays suspended and tagg
 `french-frontier::held`; the repair unsuspends it. Cards automation cannot finish are
 listed from the main screen's "French Frontier: N cards need your attention" (see
 the Chinese README). After three repairs the note is tagged `french-frontier::manual` for you to
-edit instead. "I'm confusing it with" records the word you mix it up with and
-rejects the sentence: the new context must rule that word out, and the reviewer
-must test it. A contrast pair against it is allowed when one sentence cannot (it
-may be a word you have not learned yet; the rest of both sentences must be
-established), and contrast pairs on that note may only use a reported word. Repairs
+edit instead. "I'm confusing it with" records the word you mix up with the answer
+and requests a **Disambiguation** card contrasting the latest word you reported
+with the answer. The card explains how to tell them apart. The second answer can be a word you have yet to learn. The rest of both sentences
+must be established. The repair stays pending until a pair passes review. Repairs
 preserve card IDs/history/scheduling, reject concurrent edits, and consume no new
 slot because this implementation keeps exactly one card per note. Originals never
 enter the repair queue. Native operations are grouped for undo.
