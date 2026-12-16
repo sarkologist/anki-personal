@@ -968,6 +968,54 @@ def test_early_stem_is_saved_for_the_final_fallback():
     assert len(drafts) == 1 and drafts[0].candidate.mode == "stem"
 
 
+def test_saved_stem_keeps_its_own_illustration(monkeypatch):
+    from dataclasses import asdict
+    from threading import Event
+    from unittest.mock import Mock
+
+    from chinese_frontier.french.generation import candidate_hash, generate
+
+    stem = replace(candidate(), mode="stem", explanation="empr")
+    t = target()
+    review = dict(
+        uncued_competitor_review(), key=t.key, fingerprint=candidate_hash(stem)
+    )
+    client = Mock(spec=["check_login", "request"])
+    client.request.side_effect = [
+        {
+            "proposals": [
+                dict(
+                    key=t.key,
+                    candidates=[json.loads(json.dumps(asdict(stem)))],
+                    illustration="train",
+                )
+            ]
+        },
+        {
+            "proposals": [
+                dict(key=t.key, candidates=[], reason="none", illustration="wrong")
+            ]
+        },
+        {"reviews": [review]},
+    ]
+    subjects = []
+    monkeypatch.setattr(
+        "chinese_frontier.french.generation.illustrate",
+        lambda subject, *_: subjects.append(subject),
+    )
+    drafts, failures = generate(
+        [t],
+        learned("je", "le", "train", "regarde", "parle"),
+        dictionary(),
+        {"images": "web"},
+        Event(),
+        client,
+    )
+    assert not failures
+    assert drafts[0].candidate.mode == "stem"
+    assert subjects == ["train"]
+
+
 def test_automatic_refill_stops_at_the_daily_cap(monkeypatch):
     from threading import Event
     from types import SimpleNamespace

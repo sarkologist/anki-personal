@@ -750,6 +750,26 @@ class QueueStore:
             ).fetchone()
         return _proposal(row) if row else None
 
+    def latest_version(self, thread_id: str) -> int | None:
+        # Queue refreshes must not deserialize staged images from every revision.
+        with self._lock:
+            return self._conn.execute(
+                "select max(version) from proposals where thread_id = ?", (thread_id,)
+            ).fetchone()[0]
+
+    def created_note_ids(self, thread_id: str) -> list[int]:
+        with self._lock:
+            rows = self._conn.execute(
+                "select result_json from proposals where thread_id = ?"
+                " and result_json is not null order by version",
+                (thread_id,),
+            ).fetchall()
+        return [
+            int(note_id)
+            for row in rows
+            for note_id in json.loads(row[0]).get("created_note_ids") or ()
+        ]
+
     def proposals(self, thread_id: str) -> list[Proposal]:
         with self._lock:
             rows = self._conn.execute(

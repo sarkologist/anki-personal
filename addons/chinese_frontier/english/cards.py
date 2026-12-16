@@ -117,7 +117,7 @@ def parse(note_fields: dict[str, str]) -> Parsed | None:
     text = TEXT.fullmatch(note_fields.get("Text", ""))
     # Keep the illustration out of the book annotation on the next repair.
     extra_html = re.sub(
-        r'<div class="frontier-image">(?:<a [^>]*>)?<img src="agent-[0-9a-f]+[.]jpg">(?:</a>)?</div>$',
+        r'<div class="frontier-image">(?:<a [^>]*>)?<img src="agent-[0-9a-f]{24}(?:-[0-9a-f]{40})?[.]jpg">(?:</a>)?</div>$',
         "",
         note_fields.get("Extra", ""),
     )

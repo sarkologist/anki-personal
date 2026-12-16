@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import html
 import json
@@ -19,8 +20,6 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 from urllib.parse import urlencode, urlsplit
-
-import requests
 
 from anki.collection import Collection
 
@@ -77,26 +76,59 @@ def encode_image(data: bytes, page: int) -> dict[str, Any]:
         return {"data": base64.b64encode(jpeg).decode("ascii"), "page": page}
 
 
-def _download(url: str, stop: Event) -> bytes:
-    headers = {
-        "User-Agent": "AnkiNoteImages/1.0 (https://github.com/sarkologist/anki-personal)"
-    }
-    with requests.get(
-        url, headers=headers, timeout=10, stream=True, allow_redirects=False
-    ) as response:
-        if response.status_code != 200:
-            raise ValueError(f"Wikimedia returned HTTP {response.status_code}.")
-        data = bytearray()
-        for chunk in response.iter_content(65536):
-            if stop.is_set():
-                raise InterruptedError()
-            data.extend(chunk)
-            if len(data) > MAX_BYTES:
-                raise ValueError("Image exceeds 12 MB.")
-        return bytes(data)
+def _remaining(stop: Event, deadline: float) -> float:
+    if stop.is_set():
+        raise InterruptedError()
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Wikimedia search timed out.")
+    return remaining
 
 
-def _commons(query: str, stop: Event) -> dict[str, Any]:
+def _download(url: str, stop: Event, deadline: float) -> bytes:
+    # An idle socket timeout alone cannot stop a slow trickle of bytes. Run
+    # macOS curl without user configuration or redirects so Stop can kill it.
+    _remaining(stop, deadline)
+    command = [
+        "/usr/bin/curl",
+        "-q",
+        "--globoff",
+        "--silent",
+        "--fail",
+        "--proto",
+        "=https",
+        "--max-time",
+        "10",
+        "--max-filesize",
+        str(MAX_BYTES),
+        "--user-agent",
+        "AnkiNoteImages/1.0 (https://github.com/sarkologist/anki-personal)",
+        "--write-out",
+        "%{http_code}",
+        url,
+    ]
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
+        try:
+            while True:
+                try:
+                    output, _ = proc.communicate(
+                        timeout=min(0.2, _remaining(stop, deadline))
+                    )
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        _remaining(stop, deadline)
+        if proc.returncode == 28:
+            raise TimeoutError("Wikimedia download timed out.")
+        if proc.returncode or output[-3:] != b"200":
+            raise ValueError("Wikimedia download failed.")
+        return output[:-3]
+
+
+def _commons(query: str, stop: Event, deadline: float) -> dict[str, Any]:
     params = urlencode(
         dict(
             action="query",
@@ -111,9 +143,12 @@ def _commons(query: str, stop: Event) -> dict[str, Any]:
         )
     )
     for attempt in range(2):
+        _remaining(stop, deadline)
         try:
-            result = json.loads(_download(f"{COMMONS}/w/api.php?{params}", stop))
-        except requests.Timeout:
+            result = json.loads(
+                _download(f"{COMMONS}/w/api.php?{params}", stop, deadline)
+            )
+        except TimeoutError:
             if attempt:
                 raise
         else:
@@ -123,7 +158,7 @@ def _commons(query: str, stop: Event) -> dict[str, Any]:
                 raise ValueError(
                     f"Wikimedia Commons: {error.get('info', 'Search failed')}"
                 )
-        if stop.wait(1):
+        if stop.wait(min(1, _remaining(stop, deadline))):
             raise InterruptedError()
     pages = result.get("query", {}).get("pages", {})
     for page in sorted(pages.values(), key=lambda p: p["index"]):
@@ -137,7 +172,14 @@ def _commons(query: str, stop: Event) -> dict[str, Any]:
                 "thumb.wikimedia.org",
             ):
                 continue
-            return encode_image(_download(url, stop), int(page["pageid"]))
+            try:
+                data = _download(url, stop, deadline)
+                image = encode_image(data, int(page["pageid"]))
+            except (ValueError, TimeoutError, subprocess.TimeoutExpired):
+                _remaining(stop, deadline)
+                continue
+            _remaining(stop, deadline)
+            return image
     raise ValueError(f"No usable Wikimedia Commons photo for {query!r}.")
 
 
@@ -236,7 +278,13 @@ def _generate(query: str, stop: Event, executable: str, timeout: int) -> dict[st
         path = generated_file(
             home, [json.loads(line) for line in stdout.splitlines() if line.strip()]
         )
-        return encode_image(path.read_bytes(), 0)
+        try:
+            return encode_image(path.read_bytes(), 0)
+        finally:
+            # Only remove this ephemeral CLI session's verified output.
+            with contextlib.suppress(OSError):
+                path.unlink()
+                path.parent.rmdir()
 
 
 def fetch_image(
@@ -247,7 +295,7 @@ def fetch_image(
     if not query.strip() or len(query) > 300:
         raise ValueError("Image descriptions must be 1–300 characters.")
     if kind == "web":
-        return _commons(query, stop)
+        return _commons(query, stop, time.monotonic() + timeout)
     if kind == "generate":
         return _generate(query, stop, executable, timeout)
     raise ValueError("Unknown image source.")

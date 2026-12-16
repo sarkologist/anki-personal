@@ -51,7 +51,7 @@ from .patches import (
     PatchValidationError,
     validate_patch,
 )
-from .proposal_images import stage_images
+from .proposal_images import requested_images, stage_images
 from .queue_store import (
     ANSWERED,
     FAILED,
@@ -841,6 +841,12 @@ class QueueRunner:
         history, prompt = pending_request(messages)
         if not prompt.strip():
             raise RuntimeError(NO_PENDING_REQUEST)
+        request = next(m.text for m in reversed(messages) if m.role == "user")
+        if allowed := requested_images(request):
+            prompt += (
+                "\n\nUse these exact Anki image markers in the proposed fields:\n"
+                + "\n".join(allowed)
+            )
         note_ids = snapshot_note_ids(snapshot)
         states: dict[int, dict[str, Any] | None] = (
             self._run_on_main(lambda: self._read_note_state(note_ids))
@@ -1001,7 +1007,6 @@ class QueueRunner:
                 )
             base = base_for(patch_note_ids(patch, snapshot), states)
             previous = current.base.get("images", {}) if current else {}
-            request = next(m.text for m in reversed(messages) if m.role == "user")
             if images := stage_images(
                 patch, previous, request, settings, stop_event, stream
             ):

@@ -6,15 +6,19 @@ direct OpenAI API billing.
 
 ## Images
 
-Ask “Add a web photo of a pear to the back” or “Generate an illustration of a
-pear cut in half.” Check the preview and choose **Apply proposal** to save the
-JPEG in Anki media. Discarding a proposal leaves collection media untouched.
+Request each image on its own line. Use `Web photo: pear` for Wikimedia Commons
+or `Generate image: pear cut in half` for Codex. Put placement instructions on
+another line. “Add a web photo of a pear to the back” and “Generate an
+illustration of a pear cut in half” also work.
 
-Anki sends the search terms to Wikimedia Commons or the illustration description
-to Codex using ChatGPT sign-in, even when the text agent is Claude or Ollama.
-The request runs before preview and can use subscription quota. Web photos
-link to their source and license. A proposal can request up to four distinct
-images. This requires the fork's Anki build with `anki.agent_images`.
+Anki sends only the subject you specify to that image provider before preview,
+even when the text agent is Claude or Ollama. Generation uses ChatGPT sign-in
+and subscription quota. A proposal can contain up to four images. Replies can
+reuse previews without a new request.
+
+Check the preview and choose **Apply proposal** to save the JPEG in Anki media.
+Discarding a proposal leaves collection media untouched. Web photos link to their
+source and license. This requires the fork's Anki build with `anki.agent_images`.
 
 ## Settings
 

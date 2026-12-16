@@ -1,11 +1,10 @@
 # Copyright: Ankitects Pty Ltd and contributors
 # License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
-"""Collection access for proposals that create notes.
+"""Validate proposal destinations, build card previews and apply note changes.
 
-Card previews, the duplicate check, and the apply op. Everything here takes
-``col`` and runs on the main thread (or inside a CollectionOp); the HTML is
-assembled by surface.py.
+Runs on the main thread or inside a CollectionOp. The HTML is assembled by
+surface.py.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ import html
 from collections.abc import Sequence
 from typing import Any
 
-from .patches import HTML_TAG_RE, NoteCreate, PatchValidationError
+from .patches import HTML_TAG_RE, NoteCreate, NotePatch, PatchValidationError
 from .surface import MAX_DUPLICATES_SHOWN, CardPreview, CreatePreview, DuplicateHit
 from .thread_view import reviewer_card_html
 
@@ -25,6 +24,26 @@ DUPLICATE_EXCERPT_CHARS = 80
 
 class PartialApplyError(RuntimeError):
     """A write failed after earlier writes of the same apply were committed."""
+
+
+def editor_field_indices(editor: Any, patch: NotePatch) -> dict[str, int]:
+    note = editor.note
+    if note is None:
+        raise PatchValidationError("No current note.")
+    if editor.web is None:
+        raise PatchValidationError("Editor webview is not available.")
+    if patch.note_id not in (None, int(note.id) if note.id else None):
+        raise PatchValidationError("The current note has changed since the proposal.")
+    if patch.notetype_id != int(note.mid):
+        raise PatchValidationError(
+            "The current note type has changed since the proposal."
+        )
+
+    names = [str(name) for name, _html in note.items()]
+    for field_name in patch.field_updates:
+        if field_name not in names:
+            raise PatchValidationError(f"Unknown field: {field_name}.")
+    return {name: index for index, name in enumerate(names)}
 
 
 def new_note_for(col: Any, create: NoteCreate) -> Any:

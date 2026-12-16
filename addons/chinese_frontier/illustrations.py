@@ -112,4 +112,10 @@ def answer_image(col: Any, image: Image | None) -> str:
         return ""
     from anki.agent_images import save_image
 
-    return '<div class="frontier-image">' + save_image(col, image) + "</div>"
+    try:
+        tag = save_image(col, image)
+    except Exception as exc:
+        # Admission must still finish, including all siblings of a split.
+        logging.getLogger(__name__).warning("Skipping illustration import: %s", exc)
+        return ""
+    return '<div class="frontier-image">' + tag + "</div>"

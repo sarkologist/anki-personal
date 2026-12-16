@@ -87,7 +87,6 @@ from .thread_view import (
     PANE_CLOSED_HINT,
     RERUNNABLE_STATUSES,
     RETRYABLE_STATUSES,
-    created_note_ids,
     created_notes_fragment,
     parse_open_note_command,
     selected_text_of,
@@ -660,9 +659,7 @@ class ThreadPanel:
             thread, service.store.messages(thread.id), selected
         ):
             self._append_transcript(fragment)
-        created = created_notes_fragment(
-            created_note_ids(service.store.proposals(thread.id))
-        )
+        created = created_notes_fragment(service.store.created_note_ids(thread.id))
         if created is not None:
             self._append_transcript(created)
         banner = status_fragment(thread, closed_hint=self._closed_hint)
@@ -859,8 +856,11 @@ class ThreadPanel:
             self._refuse_stale(thread.id, reason)
             return
         try:
-            patch = import_images(col, patch, proposal.base)
             note = prepare_note_update(col, note_id, patch)
+            if proposal.base.get("images"):
+                patch = import_images(col, patch, proposal.base)
+                for name, value in patch.field_updates.items():
+                    note[name] = value
         except PatchValidationError as exc:
             showWarning(str(exc), parent=self._widget())
             return
@@ -1026,13 +1026,18 @@ class ThreadPanel:
         current = refresh_snapshot(snapshot, states)
         assert isinstance(current, MultiCardSnapshot)
         try:
-            patch = import_images(col, patch, proposal.base, checked_note_ids)
             notes = prepare_multi_note_updates(
                 col,
                 current,
                 patch,
                 checked_note_ids,
             )
+            if proposal.base.get("images"):
+                patch = import_images(col, patch, proposal.base, checked_note_ids)
+                by_id = {update.note_id: update for update in patch.note_updates}
+                for note in notes:
+                    for name, value in by_id[note.id].field_updates.items():
+                        note[name] = value
         except PatchValidationError as exc:
             showWarning(str(exc), parent=self._widget())
             return False

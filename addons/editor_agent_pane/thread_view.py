@@ -41,7 +41,6 @@ from .queue_store import (
     RUNNING,
     STALE,
     Message,
-    Proposal,
     Thread,
 )
 from .sanitize import sanitize_html
@@ -249,15 +248,6 @@ def status_fragment(
 
 
 OPEN_NOTE_COMMAND = "agentOpenNote"
-
-
-def created_note_ids(proposals: Iterable[Proposal]) -> list[int]:
-    """Notes added by applying the thread's proposals, oldest first."""
-    ids: list[int] = []
-    for proposal in proposals:
-        for note_id in (proposal.result or {}).get("created_note_ids") or ():
-            ids.append(int(note_id))
-    return ids
 
 
 def created_notes_fragment(note_ids: Sequence[int]) -> str | None:

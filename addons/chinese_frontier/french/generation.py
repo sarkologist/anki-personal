@@ -798,7 +798,7 @@ def generate(
     failures = {}
     feedback = {}
     lessons = lessons or {}
-    fallbacks = {}
+    fallbacks: dict[str, tuple[Candidate, str]] = {}
 
     def request(
         prompt: str,
@@ -925,11 +925,12 @@ When supplying a contrast object, the TOP-LEVEL mode MUST be contrast. The neste
         )
         # Every valid candidate is reviewed, so the shortest approved one can
         # be admitted; a fallback stem is the only candidate on its attempt.
-        candidates: dict[str, list[Candidate]] = (
-            {key: [c] for key, c in fallbacks.items() if key in pending}
-            if attempt == 2
-            else {}
-        )
+        candidates: dict[str, list[Candidate]] = {}
+        if attempt == 2:
+            for key, (stem, subject) in fallbacks.items():
+                if key in pending:
+                    candidates[key] = [stem]
+                    subjects[key] = subject
         for item in proposed.get("proposals", []):
             key = item.get("key")
             if key not in pending or key in candidates:
@@ -972,7 +973,7 @@ When supplying a contrast object, the TOP-LEVEL mode MUST be contrast. The neste
                     c = annotate_context(Candidate.read(raw), known, lexicon)
                     if attempt < 2 and c.mode == "stem":
                         validate(c, pending[key], known, lexicon)
-                        fallbacks[key] = c
+                        fallbacks[key] = (c, subjects[key])
                         raise ValidationError(
                             "Try fuller context and contrast before stem fallback"
                         )
